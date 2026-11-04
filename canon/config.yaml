@@ -10,3 +10,6 @@ tests:
 test_command: "bun test {file}"
 typecheck_command: "bunx tsc --noEmit -p tsconfig.json"
 setup: "bun install"
+
+# Rule/decision reviewer for canon work land (BR-2074 in canon): prompt on stdin, JSON verdict on stdout.
+review: "scripts/review-claude.sh"
