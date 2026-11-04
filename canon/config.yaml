@@ -1,0 +1,12 @@
+# yaml-language-server: $schema=../.canon/config.schema.json
+main: "main"
+floor: "bun install --frozen-lockfile && bunx tsc --noEmit -p tsconfig.json && bun test"
+# 代码目录和规则领域一一对应：canon/rules/<领域> ↔ src/<领域>；src/kernel 是不属于任何领域的共享代码
+code_root: src
+shared:
+  - src/kernel
+tests:
+  - "src/**/*.test.ts"
+test_command: "bun test {file}"
+typecheck_command: "bunx tsc --noEmit -p tsconfig.json"
+setup: "bun install"
