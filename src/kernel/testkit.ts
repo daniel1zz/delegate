@@ -1,14 +1,22 @@
 // Test helpers: drive the real CLI entry point in throwaway directories.
 // Never touches the real ~/.claude: every run gets HOME set to a temporary directory.
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 export const MAIN = new URL("../cli/main.ts", import.meta.url).pathname;
 
-export function tmp(prefix = "delegate-test-"): string {
-  // reason: macOS tmpdir is a symlink (/var → /private/var); git prints real paths.
-  return mkdtempSync(join(realpathSync(tmpdir()), prefix));
+// reason: bun reads every ancestor directory of its cwd at startup, so spawning the CLI
+// inside a crowded $TMPDIR (seen: 269k entries on macOS) costs ~300ms per run and made
+// BR-4's loop exceed the 5s test timeout. /tmp stays small; one base per test process,
+// removed after the whole run, keeps runs from piling up. realpath: macOS /tmp → /private/tmp, git prints real paths.
+const BASE = mkdtempSync(join(realpathSync("/tmp"), "delegate-test-"));
+/** Removes every directory tmp() made; called once by the test preload (src/kernel/test-setup.ts). */
+export function removeTmp(): void {
+  rmSync(BASE, { recursive: true, force: true });
+}
+
+export function tmp(prefix = "t-"): string {
+  return mkdtempSync(join(BASE, prefix));
 }
 
 export interface RunResult {

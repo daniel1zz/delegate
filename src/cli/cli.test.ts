@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { CONFIG_REL, cli, configure, goodConfig, repo, writeJson } from "../kernel/testkit.ts";
 
@@ -70,6 +70,7 @@ describe("usage errors", () => {
     expect(sub.code).toBe(0);
     expect(sub.stdout).toContain("--force");
     expect(existsSync(join(fresh.root, ".claude"))).toBe(false);
-    expect(readdirSync(fresh.home)).toEqual([]);
+    // reason: BR-2 — macOS may create Library/ in a fresh HOME; what matters is that delegate wrote nothing
+    expect(existsSync(join(fresh.home, ".claude"))).toBe(false);
   });
 });

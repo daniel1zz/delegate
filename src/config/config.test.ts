@@ -135,7 +135,8 @@ describe("git guard", () => {
     sh(tracked.root, ["git", "commit", "-q", "-m", "oops"], tracked.home);
     const b = cli(["check"], { cwd: tracked.root, home: tracked.home });
     expect(b.code).toBe(1);
-    expect(b.stderr).toContain("git rm --cached");
+    // reason: BR-5 — the hint is a runnable command, which may carry `-C <root>` between git and rm
+    expect(b.stderr).toMatch(/git .*rm --cached/);
   });
 
   it("BR-5: outside a git repository there is nothing to guard", () => {
