@@ -37,6 +37,23 @@ describe("config location", () => {
     expect(okLine(viaEnv.stderr)).toBe(`config ok: ${join(a.root, CONFIG_REL)}`);
   });
 
+  it("BR-3: CLAUDE_PROJECT_DIR in a linked worktree resolves to the main checkout; outside git it is used as is", () => {
+    const { root, home } = repo();
+    configure(root, home);
+    const wt = join(tmp(), "wt");
+    sh(root, ["git", "worktree", "add", "-q", "-b", "side", wt], home);
+    const elsewhere = tmp();
+    const viaWorktree = cli(["check"], { cwd: elsewhere, home, env: { CLAUDE_PROJECT_DIR: wt } });
+    expect(viaWorktree.code).toBe(0);
+    expect(okLine(viaWorktree.stderr)).toBe(`config ok: ${join(root, CONFIG_REL)}`);
+
+    const plain = tmp();
+    writeJson(join(plain, CONFIG_REL), goodConfig);
+    const viaPlain = cli(["check"], { cwd: elsewhere, home, env: { CLAUDE_PROJECT_DIR: plain } });
+    expect(viaPlain.code).toBe(0);
+    expect(okLine(viaPlain.stderr)).toBe(`config ok: ${join(plain, CONFIG_REL)}`);
+  });
+
   it("BR-3: outside git the current directory is the root; a missing --project directory exits 4", () => {
     const dir = tmp();
     writeJson(join(dir, CONFIG_REL), goodConfig);

@@ -6,7 +6,7 @@ status: active
 
 ## 规则
 
-调用 `delegate` 时出现以下任一情况，退出码 2，stderr 一行以 `delegate: ` 开头、写出出错的参数或子命令，不读配置、不写文件、不启动 worker：没有子命令；未知的子命令或选项；需要值的选项没给值；一个子命令不接受的选项（比如 `--force` 不跟 `init`）；位置参数的个数和子命令要求的不一样（`init`、`check` 不接受位置参数，`run` 正好接受一个 prompt）；`run` 的 prompt 是空字符串或只有空白（包括从 stdin 读到的）。`delegate --help` 和 `delegate <子命令> --help` 打印用法并以 0 退出。
+调用 `delegate` 时出现以下任一情况，退出码 2，stderr 一行以 `delegate: ` 开头、写出出错的参数或子命令，不读配置、不写文件、不启动 worker：没有子命令；未知的子命令或选项；需要值的选项没给值；一个子命令不接受的选项（比如 `--force` 不跟 `init`）；位置参数的个数和子命令要求的不一样（`init`、`check` 不接受位置参数，`run` 正好接受一个 prompt，`hook` 正好接受一个事件名 `session-start` 或 `pre-agent`）；`run` 的 prompt 是空字符串或只有空白（包括从 stdin 读到的）。`delegate --help` 和 `delegate <子命令> --help` 打印用法并以 0 退出。
 
 ## 例子
 
@@ -21,5 +21,7 @@ status: active
 - `delegate run ""` → 退出码 2，stderr 含 `empty`
 - `printf '' | delegate run -` → 退出码 2，stderr 含 `empty`
 - `delegate run --profile` → 退出码 2，stderr 含 `--profile`
-- `delegate --help` → 退出码 0，stdout 列出 `init`、`check` 和 `run`
+- `delegate hook` → 退出码 2，stderr 含 `hook`
+- `delegate hook nope` → 退出码 2，stderr 含 `nope`
+- `delegate --help` → 退出码 0，stdout 列出 `init`、`check`、`run` 和 `hook`
 - `delegate init --help` → 退出码 0，stdout 含 `--force`，不生成任何文件

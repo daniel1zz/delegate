@@ -1,0 +1,9 @@
+# routing
+
+分流：配置了 delegate 的项目里，拦下 Agent 工具，让子任务走 delegate run
+
+## 术语
+
+- **hook**：Claude Code 在会话开始（SessionStart）和调用工具之前（PreToolUse）运行的命令；`delegate hook <事件>` 就是这样的命令，由 `~/.claude/settings.json` 注册。
+- **拦下**：PreToolUse hook 在 stdout 输出 `permissionDecision: "deny"` 的 JSON，Claude Code 就不执行这次 Agent 调用，并把理由告诉模型。
+- **分流开着**：项目有配置文件，且配置里 `route_agent_tool` 不是布尔值 `false`。

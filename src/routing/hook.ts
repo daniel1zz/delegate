@@ -1,0 +1,104 @@
+import { existsSync, readFileSync } from "node:fs";
+import { loadProjectConfig } from "../config/check.ts";
+import { configPath, projectRoot } from "../config/locate.ts";
+import { DelegateError } from "../kernel/errors.ts";
+import type { Output } from "../kernel/io.ts";
+
+export const HOOK_EVENTS = ["session-start", "pre-agent"] as const;
+export type HookEvent = (typeof HOOK_EVENTS)[number];
+
+// reason: BR-13, the installed location (C-4 puts the binary there), so the hint works in any session.
+const CHECK_CMD = "~/.claude/skills/delegate/bin/delegate check";
+
+type Env = Record<string, string | undefined>;
+
+/** What the hook sees in this project, before deciding anything. */
+type State =
+  | { kind: "worker"; profile: string }
+  | { kind: "off" }
+  | { kind: "routed"; profiles: string[]; default: string | undefined }
+  | { kind: "broken"; problems: string };
+
+/** BR-12 rule 3: only a boolean false in a JSON object turns routing off. */
+function routingDisabled(path: string): boolean {
+  try {
+    const raw: unknown = JSON.parse(readFileSync(path, "utf8"));
+    return typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw as Record<string, unknown>)["route_agent_tool"] === false;
+  } catch {
+    return false;
+  }
+}
+
+function state(env: Env, cwd: string): State {
+  if (env["CLAUDE_DELEGATE_CHILD"]) return { kind: "worker", profile: env["CLAUDE_DELEGATE_PROFILE"] || "?" };
+  const root = projectRoot(undefined, env, cwd);
+  const path = configPath(root);
+  if (!existsSync(path) || routingDisabled(path)) return { kind: "off" };
+  try {
+    const { config } = loadProjectConfig(root);
+    return { kind: "routed", profiles: Object.keys(config.profiles).sort(), default: config.default };
+  } catch (e) {
+    if (e instanceof DelegateError) return { kind: "broken", problems: e.message };
+    throw e;
+  }
+}
+
+function denyReason(s: State): string | null {
+  switch (s.kind) {
+    case "off":
+      return null;
+    case "worker":
+      return "You are a delegated worker: do this work yourself instead of spawning subagents.";
+    case "routed":
+      return (
+        "This project routes subagent work through delegate (.claude/delegate.local.json exists): load the delegate " +
+        'skill and use `delegate run` instead of the Agent tool. To allow the Agent tool here, set "route_agent_tool": false in that config.'
+      );
+    case "broken":
+      return (
+        `This project routes subagent work through delegate, but its config has problems:\n${s.problems}\n` +
+        `Fix them (check with: ${CHECK_CMD}), then use \`delegate run\`; or set "route_agent_tool": false to allow the Agent tool.`
+      );
+  }
+}
+
+function sessionText(s: State): string | null {
+  switch (s.kind) {
+    case "off":
+      return null;
+    case "worker":
+      return `You are a delegated worker (delegate, profile ${s.profile}) started by another Claude session. Do the task yourself: the Agent tool and further delegation are refused in this session.`;
+    case "routed":
+      return (
+        "This project routes subagent work through the delegate skill (headless claude -p workers on a third-party provider; " +
+        "config .claude/delegate.local.json): the Agent tool is blocked. Load the delegate skill before dispatching work. " +
+        `Profiles: ${s.profiles.join(", ")}; default: ${s.default ?? "none"}. Check the config with: ${CHECK_CMD}`
+      );
+    case "broken":
+      return `delegate: this project's config has problems, and the Agent tool stays blocked until they are fixed:\n${s.problems}\nCheck with: ${CHECK_CMD}`;
+  }
+}
+
+/** `delegate hook <event>` (BR-12, BR-13); always exits 0 so Claude Code reads the decision. */
+export function hook(event: HookEvent, env: Env, cwd: string, io: Output): number {
+  let s: State | { kind: "error"; message: string };
+  try {
+    s = state(env, cwd);
+  } catch (e) {
+    // reason: BR-12 rule 5 / P4, a failing hook must not let the Agent tool through, and
+    // Claude Code treats a non-zero exit (other than 2) as "allow".
+    s = { kind: "error", message: (e as Error).stack ?? String(e) };
+  }
+  if (event === "pre-agent") {
+    const reason =
+      s.kind === "error" ? `delegate hook internal error, so the Agent tool is blocked:\n${s.message}` : denyReason(s);
+    if (reason !== null) {
+      io.out(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } }));
+    }
+  } else {
+    const text =
+      s.kind === "error" ? `delegate: internal error in the session-start hook; the Agent tool will be blocked:\n${s.message}` : sessionText(s);
+    if (text !== null) io.out(text);
+  }
+  return 0;
+}

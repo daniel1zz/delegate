@@ -11,6 +11,8 @@ export interface CommandSpec {
   options: readonly OptionSpec[];
   /** How many positional arguments the subcommand takes: exactly this many. */
   positionals: number;
+  /** Added to the "wrong number of arguments" error, e.g. "quote the prompt". */
+  positionalHint?: string;
 }
 
 export interface Parsed {
@@ -55,7 +57,7 @@ export function parseArgs(command: string, spec: CommandSpec, argv: readonly str
       Exit.usage,
       spec.positionals === 0
         ? `${command}: unexpected argument ${parsed.positionals[0]}`
-        : `${command}: expected ${spec.positionals} argument(s), got ${parsed.positionals.length} (quote the prompt)`,
+        : `${command}: expected ${spec.positionals} argument(s), got ${parsed.positionals.length}${spec.positionalHint ? ` (${spec.positionalHint})` : ""}`,
     );
   }
   return parsed;

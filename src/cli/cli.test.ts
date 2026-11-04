@@ -60,6 +60,8 @@ describe("usage errors", () => {
       [["run", "a", "b"], "quote the prompt"],
       [["run", ""], "empty"],
       [["run", "--profile"], "--profile"],
+      [["hook"], "hook"],
+      [["hook", "nope"], "nope"],
     ];
     for (const [args, named] of cases) {
       const r = run(...args);
@@ -79,6 +81,7 @@ describe("usage errors", () => {
     expect(top.stdout).toContain("init");
     expect(top.stdout).toContain("check");
     expect(top.stdout).toContain("run");
+    expect(top.stdout).toContain("hook");
 
     const fresh = repo();
     const sub = cli(["init", "--help"], { cwd: fresh.root, home: fresh.home });
