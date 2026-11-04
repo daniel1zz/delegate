@@ -1,0 +1,133 @@
+---
+name: delegate
+description: Run subagent work as headless `claude -p` worker sessions on a third-party Anthropic-compatible provider (another API, another model) while the main session stays on the subscription. Use whenever the project has .claude/delegate.local.json (the session-start hook says so and the Agent tool is then blocked), or when the user asks to set up, configure or debug delegation, worker profiles, or a third-party provider for subagents.
+---
+
+# delegate
+
+Main session: subscription, normal login. Workers: `claude -p` processes started by
+`~/.claude/skills/delegate/bin/delegate run`, each pointed at a provider profile from the
+project's `.claude/delegate.local.json`. Workers are full Claude Code sessions (tools,
+skills, project CLAUDE.md), billed to the provider, not to the subscription.
+
+Below, `delegate` means `~/.claude/skills/delegate/bin/delegate`.
+
+## When it applies
+
+- The config exists and `route_agent_tool` is not `false` → the hook blocks the Agent
+  tool; every piece of work you would have given a subagent goes through `delegate run`.
+- No config → nothing changes; use the Agent tool as usual.
+- Inside a worker (`CLAUDE_DELEGATE_CHILD=1`) → do the work yourself; the Agent tool and
+  `delegate run` both refuse.
+- The hook only covers the Agent tool. A Workflow run still spawns its own agents.
+
+## Setting up a project
+
+1. Fill `~/.claude/delegate.template.json` once (`delegate init` creates it with
+   `FILL_ME` placeholders if it is missing).
+2. In the project: `delegate init`. It copies the template to
+   `.claude/delegate.local.json` (mode 600) and keeps it out of git through
+   `.git/info/exclude`, without touching tracked files. `--force` overwrites.
+3. `delegate check` validates every profile and lists them (`*` marks the default);
+   keys are never printed.
+
+## Dispatching a worker
+
+1. Get your own session name: `ListAgents` prints "This session is <name>".
+2. Pick where it works. In a canon project: create the worktree the canon way
+   (`canon work start ...`) and pass `-C <worktree>`. Elsewhere: `-w <name>` makes
+   claude create `.claude/worktrees/<name>`; a read-only task can run in place.
+3. Run it with Bash `run_in_background: true` (you are notified when it ends; run
+   several at once for parallel work):
+
+   ```bash
+   ~/.claude/skills/delegate/bin/delegate run -p <profile> -n <worker-name> -r <your-name> \
+     -C <worktree> "<self-contained brief: goal, files, constraints, what to report>" \
+     > <scratchpad>/<worker-name>.json
+   ```
+
+   Long briefs: write them to a file and pass `- < brief.md`.
+4. The brief is the worker's only context, the same as for an Agent-tool subagent.
+
+Options of `delegate run`: `-p/--profile`, `-n/--name`, `-C/--cwd`, `-w/--worktree`,
+`-r/--report-to` (your session name; not claude's resume flag), `--resume <session id>`,
+`--project <dir>`. `delegate run --help` lists them.
+
+## Talking to a running worker
+
+- It shows up in `ListAgents` under its `-n` name; `SendMessage(to: "<worker-name>")`.
+- With `-r <your-name>` it may `SendMessage` you when blocked; reply to its `from`.
+- Messages are held, then expire, when the two sessions run in different permission
+  modes. Workers default to `bypassPermissions`; if your session runs another mode, set
+  `permission_mode` in the config to match it, or messaging will not work.
+- After it exits: continue with `delegate run -p <same profile> --resume <session_id> "<follow-up>"`.
+
+## Reading the result
+
+stdout is Claude Code's JSON result: `.result` (final reply), `.is_error`,
+`.session_id`, `.total_cost_usd`. stderr starts with
+`delegate: profile=… model=… mode=… session=…`. Spot-check the claims that matter
+(diff, test output) before relying on them; the worker's summary is not proof.
+
+Exit codes: 0 ok · 1 refused (nested, config not gitignored or tracked) · 2 usage ·
+3 config/profile missing or incomplete · 4 environment · 5 already exists ·
+70 delegate bug · other = the worker's own exit code.
+
+## Config: `<project>/.claude/delegate.local.json`
+
+Holds API keys in plain text; `delegate` refuses to run unless git ignores it. Linked
+worktrees do not have the file; `delegate` reads it from the main checkout.
+
+```json
+{
+  "default": "cheap",
+  "permission_mode": "bypassPermissions",
+  "route_agent_tool": true,
+  "profiles": {
+    "cheap": {
+      "base_url": "https://api.example.com/anthropic",
+      "api_key": "sk-...",
+      "model": "provider-model-name"
+    },
+    "strong": {
+      "base_url": "https://api.other.com/anthropic",
+      "api_key": "sk-...",
+      "auth_header": "x-api-key",
+      "model": "big-model",
+      "models": { "haiku": "small-model", "sonnet": "big-model", "opus": "big-model", "subagent": "big-model" },
+      "timeout_ms": 600000,
+      "permission_mode": "acceptEdits",
+      "env": { "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1" },
+      "extra_args": ["--max-turns", "40"]
+    }
+  }
+}
+```
+
+| Field | Required | Meaning |
+|---|---|---|
+| `default` | for runs without `-p` | profile used when none is named |
+| `permission_mode` | no | worker permission mode for all profiles; default `bypassPermissions` |
+| `route_agent_tool` | no | `false` (the boolean) keeps the Agent tool usable alongside `delegate` |
+| `base_url` | yes | provider's Anthropic-compatible endpoint → `ANTHROPIC_BASE_URL` |
+| `api_key` | yes | sent as `Authorization: Bearer` (`ANTHROPIC_AUTH_TOKEN`) |
+| `auth_header` | no | `"x-api-key"` sends it as `x-api-key` (`ANTHROPIC_API_KEY`) instead |
+| `model` | yes | worker's main model (`--model`, `ANTHROPIC_MODEL`) |
+| `models.opus/sonnet/haiku/subagent` | no | what the worker's internal aliases map to; each defaults to `model` |
+| `timeout_ms` | no | `API_TIMEOUT_MS` |
+| `permission_mode` (profile) | no | overrides the top-level one |
+| `env` | no | extra environment variables for the worker |
+| `extra_args` | no | extra `claude` CLI arguments |
+
+## How it is wired
+
+- `delegate run` validates the whole config, clears inherited credentials and provider
+  switches (`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`,
+  `ANTHROPIC_BASE_URL`, `CLAUDE_CODE_USE_BEDROCK/VERTEX/FOUNDRY`), sets the profile's
+  env, and also passes it through a temporary `--settings` file (mode 600, removed when
+  the worker ends) so a project's `settings.json` env cannot override the endpoint.
+- `delegate hook session-start` / `delegate hook pre-agent`, registered in
+  `~/.claude/settings.json` by `delegate install`: the first tells the session whether
+  routing is on; the second denies the Agent tool where the config exists (and always
+  inside a worker). A broken config keeps the Agent tool blocked rather than falling
+  back silently.

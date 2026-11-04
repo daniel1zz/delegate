@@ -3,6 +3,7 @@ import { check } from "../config/check.ts";
 import { init } from "../config/init.ts";
 import { projectRoot } from "../config/locate.ts";
 import { refuseNested, run } from "../dispatch/run.ts";
+import { install } from "../install/install.ts";
 import { HOOK_EVENTS, type HookEvent, hook } from "../routing/hook.ts";
 import { DelegateError, Exit, fail } from "../kernel/errors.ts";
 import { type Output, processOutput } from "../kernel/io.ts";
@@ -82,6 +83,16 @@ const commands: Record<string, Command> = {
         { prompt, profile: v["profile"], name: v["name"], cwd: v["cwd"], worktree: v["worktree"], reportTo: v["reportTo"], resume: v["resume"] },
         ctx,
       );
+    },
+  },
+  install: {
+    summary: "install this program, the delegate skill and its hooks into ~/.claude",
+    usage: "delegate install",
+    spec: { options: [], positionals: 0 },
+    run: (_p, ctx) => {
+      const home = ctx.env["HOME"];
+      if (!home) fail(Exit.env, "HOME is not set");
+      return install(home, ctx.io);
     },
   },
   hook: {
