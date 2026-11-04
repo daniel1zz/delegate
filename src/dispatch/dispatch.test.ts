@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { existsSync, mkdirSync, realpathSync } from "node:fs";
 import { join } from "node:path";
-import { CONFIG_REL, cli, configure, fakeClaude, goodConfig, repo, writeJson } from "../kernel/testkit.ts";
+import { CONFIG_REL, MAIN, cli, configure, fakeClaude, goodConfig, repo, writeJson } from "../kernel/testkit.ts";
 
 type Cfg = Record<string, any>;
 
@@ -70,6 +70,9 @@ describe("profile choice", () => {
     const b = s.go(["--profile", "nope", "do x"]);
     expect(b.code).toBe(3);
     expect(b.stderr).toContain("cheap, strong");
+    for (const inherited of ["constructor", "toString", "__proto__"]) {
+      expect(s.go(["--profile", inherited, "do x"]).code).toBe(3);
+    }
     expect(noDefault.fake.called() || s.fake.called()).toBe(false);
   });
 
@@ -226,6 +229,26 @@ describe("output and exit code", () => {
     expect(r.stderr.split("\n")[0]).toBe(`delegate: profile=cheap model=small-model mode=bypassPermissions session=${session}`);
     expect(s.go(["--resume", "abc", "do x"]).stderr).toContain("session=abc");
   });
+
+  it("BR-11: a signal to delegate reaches the worker, and the settings file is still removed", async () => {
+    for (const [sig, code] of [["SIGQUIT", 131], ["SIGTERM", 143]] as const) {
+      const s = setup();
+      // reason: BR-11, spawned directly (not through a shell's background job) so SIGQUIT keeps its default action.
+      const proc = Bun.spawn([process.execPath, MAIN, "run", "do x"], {
+        cwd: s.root,
+        env: { PATH: s.fake.path, HOME: s.home, TMPDIR: process.env["TMPDIR"] ?? "/tmp", FAKE_CLAUDE_WAIT: "1" },
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      for (let i = 0; i < 100 && !s.fake.called(); i++) await Bun.sleep(50);
+      const settings = s.fake.read().settingsPath!;
+      expect(existsSync(settings)).toBe(true);
+      proc.kill(sig);
+      expect(await proc.exited).toBe(code);
+      expect(s.fake.signalled()).toBe(sig);
+      expect(existsSync(settings)).toBe(false);
+    }
+  }, 20_000);
 
   it("BR-11: without claude on PATH, exit 4", () => {
     const { root, home } = repo();

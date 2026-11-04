@@ -119,9 +119,10 @@ export interface WorkerRecord {
 /**
  * A stand-in for the `claude` binary: records what it was started with into a JSON file,
  * prints FAKE_CLAUDE_STDOUT (default {"result":"ok"}) and exits with FAKE_CLAUDE_EXIT, or kills
- * itself with FAKE_CLAUDE_SIGNAL. No model request is ever sent.
+ * itself with FAKE_CLAUDE_SIGNAL. With FAKE_CLAUDE_WAIT it waits until signalled and records the
+ * signal's name (see signalled()). No model request is ever sent.
  */
-export function fakeClaude(): { path: string; read(): WorkerRecord; called(): boolean } {
+export function fakeClaude(): { path: string; read(): WorkerRecord; called(): boolean; signalled(): string | null } {
   const dir = tmp("fake-claude-");
   const log = join(dir, "record.json");
   const bin = join(dir, "bin");
@@ -141,9 +142,16 @@ const record = {
   stdin: fs.readFileSync(0, "utf8"),
 };
 fs.writeFileSync(${JSON.stringify(log)}, JSON.stringify(record));
+if (process.env.FAKE_CLAUDE_WAIT) {
+  for (const [sig, n] of [["SIGINT", 2], ["SIGTERM", 15], ["SIGHUP", 1], ["SIGQUIT", 3]]) {
+    process.on(sig, () => { fs.writeFileSync(${JSON.stringify(log)} + ".signal", sig); process.exit(128 + n); });
+  }
+  setInterval(() => {}, 1000);
+} else {
 if (process.env.FAKE_CLAUDE_SIGNAL) process.kill(process.pid, process.env.FAKE_CLAUDE_SIGNAL);
 process.stdout.write(process.env.FAKE_CLAUDE_STDOUT ?? '{"result":"ok"}');
 process.exit(Number(process.env.FAKE_CLAUDE_EXIT ?? 0));
+}
 `,
     { mode: 0o755 },
   );
@@ -151,5 +159,6 @@ process.exit(Number(process.env.FAKE_CLAUDE_EXIT ?? 0));
     path: `${bin}:${process.env["PATH"] ?? ""}`,
     read: () => JSON.parse(readFileSync(log, "utf8")) as WorkerRecord,
     called: () => existsSync(log),
+    signalled: () => (existsSync(`${log}.signal`) ? readFileSync(`${log}.signal`, "utf8") : null),
   };
 }

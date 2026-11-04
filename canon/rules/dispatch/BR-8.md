@@ -14,6 +14,7 @@ status: active
 - 同一配置，`--profile strong` → 用 `strong`
 - 配置没有 `default`，不带 `--profile` → 退出码 3，stderr 含 `--profile` 和 `default`
 - `--profile nope` → 退出码 3，stderr 含 `cheap` 和 `strong`
+- `--profile constructor`（或 `toString`、`__proto__` 等 JS 对象自带的名字）→ 退出码 3，`claude` 没有被调用
 - 项目里没有配置 → 退出码 3，`claude` 没有被调用
 - 配置没被 git 忽略 → 退出码 1，`claude` 没有被调用
 - 另一个没被选中的 profile 缺 `api_key` → 退出码 3（整份配置都要合格）

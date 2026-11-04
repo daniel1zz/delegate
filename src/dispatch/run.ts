@@ -13,7 +13,9 @@ export function refuseNested(env: Env): void {
   }
 }
 
-const FORWARDED = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+// reason: BR-11, every signal whose default action ends delegate is forwarded, or the settings
+// file holding the key is left behind (SIGKILL cannot be caught).
+const FORWARDED = ["SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT"] as const;
 
 /** `delegate run` (BR-8 to BR-11): start one worker and hand back its output and exit code. */
 export async function run(root: string, req: RunRequest, ctx: { env: Env; cwd: string; io: Output }): Promise<number> {

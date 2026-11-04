@@ -52,6 +52,8 @@ describe("usage errors", () => {
     const cases: [string[], string][] = [
       [[], "missing command"],
       [["nope"], "nope"],
+      [["toString"], "toString"],
+      [["constructor"], "constructor"],
       [["--nope"], "--nope"],
       [["check", "--project"], "--project"],
       [["check", "--force"], "--force"],

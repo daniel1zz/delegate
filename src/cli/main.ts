@@ -131,7 +131,8 @@ export async function main(argv: readonly string[], ctx: Context): Promise<numbe
       ctx.io.out(usage());
       return Exit.ok;
     }
-    const command = commands[name];
+    // reason: BR-2, a plain index would find Object.prototype members such as "toString".
+    const command = Object.hasOwn(commands, name) ? commands[name] : undefined;
     if (command === undefined) {
       fail(Exit.usage, name.startsWith("-") ? `unknown option ${name}` : `unknown command ${name}`);
     }

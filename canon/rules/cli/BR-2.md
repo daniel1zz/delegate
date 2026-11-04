@@ -12,6 +12,7 @@ status: active
 
 - `delegate` → 退出码 2，stderr 含 `missing command`
 - `delegate nope` → 退出码 2，stderr 含 `nope`
+- `delegate toString`（或 `constructor` 等 JS 对象自带的名字）→ 退出码 2，stderr 含这个名字
 - `delegate --nope` → 退出码 2，stderr 含 `--nope`
 - `delegate check --project`（缺目录）→ 退出码 2，stderr 含 `--project`
 - `delegate check --force` → 退出码 2，stderr 含 `--force`

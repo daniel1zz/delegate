@@ -10,7 +10,8 @@ export function chooseProfile(cfg: Config, requested: string | undefined): { nam
   if (name === undefined) {
     fail(Exit.config, `no --profile given and the config has no "default"; pass --profile or set "default"`);
   }
-  const profile = cfg.profiles[name];
+  // reason: BR-8, a plain index would find Object.prototype members such as "constructor".
+  const profile = Object.hasOwn(cfg.profiles, name) ? cfg.profiles[name] : undefined;
   if (profile === undefined) {
     fail(Exit.config, `profile "${name}" not found; have: ${Object.keys(cfg.profiles).sort().join(", ")}`);
   }
