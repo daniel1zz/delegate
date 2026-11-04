@@ -240,7 +240,7 @@ describe("output and exit code", () => {
         stdout: "pipe",
         stderr: "pipe",
       });
-      for (let i = 0; i < 100 && !s.fake.called(); i++) await Bun.sleep(50);
+      for (let i = 0; i < 500 && !s.fake.called(); i++) await Bun.sleep(50); // reason: up to 25 s for two bun processes to start under parallel load, below the 30 s test timeout
       const settings = s.fake.read().settingsPath!;
       expect(existsSync(settings)).toBe(true);
       proc.kill(sig);
