@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cli, tmp, writeJson } from "../kernel/testkit.ts";
 
@@ -63,6 +63,23 @@ describe("program and skill", () => {
     expect(r.exitCode).toBe(0);
     expect(Buffer.compare(readFileSync(h.program), readFileSync(out))).toBe(0);
     expect(readFileSync(join(h.dir, "SKILL.md"), "utf8")).toContain("delegate run");
+  }, 60_000);
+
+  it("BR-14: the installed binary, run directly or through a symlink, installs again without destroying itself", () => {
+    const out = join(tmp(), "delegate");
+    expect(Bun.spawnSync([process.execPath, "build", "--compile", MAIN_DIR, "--outfile", out]).exitCode).toBe(0);
+    const h = freshHome();
+    const env = { PATH: process.env["PATH"]!, HOME: h.home };
+    expect(Bun.spawnSync([out, "install"], { cwd: h.home, env }).exitCode).toBe(0);
+    const original = readFileSync(h.program);
+    const link = join(tmp(), "delegate");
+    symlinkSync(h.program, link);
+    for (const self of [h.program, link]) {
+      const r = Bun.spawnSync([self, "install"], { cwd: h.home, env, stderr: "pipe" });
+      expect({ self, code: r.exitCode }).toEqual({ self, code: 0 });
+      expect(Buffer.compare(readFileSync(h.program), original)).toBe(0);
+      expect(Bun.spawnSync([h.program, "--help"], { env }).exitCode).toBe(0);
+    }
   }, 60_000);
 });
 
