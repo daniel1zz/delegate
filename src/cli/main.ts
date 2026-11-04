@@ -28,7 +28,7 @@ interface Context {
 
 const commands: Record<string, Command> = {
   init: {
-    summary: "copy ~/.claude/delegate.template.json into this project and keep it out of git",
+    summary: "turn delegate on here: copy ~/.claude/delegate.template.json into this project, register its hooks, keep both out of git",
     usage: "delegate init [--force] [--project DIR]",
     spec: { options: [project, { names: ["--force"], key: "force", takesValue: false }], positionals: 0 },
     run: (p, ctx) => {
@@ -86,7 +86,7 @@ const commands: Record<string, Command> = {
     },
   },
   install: {
-    summary: "install this program, the delegate skill and its hooks into ~/.claude",
+    summary: "install this program and the delegate skill into ~/.claude (hooks are registered per project by init)",
     usage: "delegate install",
     spec: { options: [], positionals: 0 },
     run: (_p, ctx) => {
