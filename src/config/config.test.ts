@@ -187,6 +187,7 @@ describe("delegate init", () => {
     writeFileSync(cfg, JSON.stringify({ ...goodConfig, default: "strong" }));
     const again = cli(["init"], { cwd: root, home });
     expect(again.code).toBe(5);
+    expect(again.stderr).toContain("kept");
     expect(JSON.parse(readFileSync(cfg, "utf8")).default).toBe("strong");
 
     expect(cli(["init", "--force"], { cwd: root, home }).code).toBe(0);
@@ -197,7 +198,8 @@ describe("delegate init", () => {
 
   it("BR-6: a project that already ignores it leaves .git/info/exclude alone", () => {
     const { root, home } = repo();
-    writeFileSync(join(root, ".gitignore"), `/${CONFIG_REL}\n`);
+    // reason: BR-16, init also keeps .claude/settings.local.json out of git; ignoring both leaves exclude untouched.
+    writeFileSync(join(root, ".gitignore"), `/${CONFIG_REL}\n/.claude/settings.local.json\n`);
     const before = readFileSync(join(root, ".git/info/exclude"), "utf8");
     writeJson(template(home), goodConfig);
     expect(cli(["init"], { cwd: root, home }).code).toBe(0);

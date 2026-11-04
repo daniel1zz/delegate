@@ -2,7 +2,6 @@ import { describe, expect, it } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cli, tmp, writeJson } from "../kernel/testkit.ts";
-import { HOOK_COMMANDS } from "./install.ts";
 
 const MAIN_DIR = new URL("../cli/main.ts", import.meta.url).pathname;
 
@@ -20,11 +19,7 @@ function freshHome() {
 
 const readJson = (p: string) => JSON.parse(readFileSync(p, "utf8"));
 const snapshot = (h: ReturnType<typeof freshHome>) =>
-  [h.program, join(h.dir, "SKILL.md"), h.settings].map((p) => readFileSync(p, "utf8")).join("\n---\n");
-
-/** Every hook command registered for an event, flattened. */
-const commands = (settings: any, event: string): string[] =>
-  (settings.hooks?.[event] ?? []).flatMap((g: any) => g.hooks.map((h: any) => h.command));
+  [h.program, join(h.dir, "SKILL.md")].map((p) => readFileSync(p, "utf8")).join("\n---\n");
 
 describe("program and skill", () => {
   it("BR-14: from source, install writes a working wrapper and the skill", () => {
@@ -71,46 +66,51 @@ describe("program and skill", () => {
   }, 60_000);
 });
 
-describe("hooks in settings.json", () => {
-  it("BR-15: a missing settings.json is created with exactly the two hooks", () => {
+describe("global settings.json", () => {
+  const own = (cmd: string) => ({ type: "command", command: `"$HOME"/.claude/skills/delegate/bin/${cmd}` });
+
+  it("BR-15: no settings.json stays absent; one without delegate entries is untouched byte for byte", () => {
+    const none = freshHome();
+    expect(none.install().code).toBe(0);
+    expect(existsSync(none.settings)).toBe(false);
+
     const h = freshHome();
+    mkdirSync(join(h.home, ".claude"), { recursive: true });
+    const content = '{"model":"x",   "hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "echo"}]}]}}';
+    writeFileSync(h.settings, content);
     expect(h.install().code).toBe(0);
-    const s = readJson(h.settings);
-    expect(s.hooks.SessionStart).toEqual([{ hooks: [{ type: "command", command: HOOK_COMMANDS.sessionStart }] }]);
-    expect(s.hooks.PreToolUse).toEqual([{ matcher: "Agent|Task", hooks: [{ type: "command", command: HOOK_COMMANDS.preAgent }] }]);
-    expect(HOOK_COMMANDS.preAgent).toBe('"$HOME"/.claude/skills/delegate/bin/delegate hook pre-agent');
+    expect(readFileSync(h.settings, "utf8")).toBe(content);
   });
 
-  it("BR-15: other settings and other hooks stay; the old bash entries are replaced, not duplicated", () => {
+  it("BR-15: old delegate entries are removed, everything else stays, and the user is pointed to delegate init", () => {
     const h = freshHome();
     const other = { type: "command", command: "echo other" };
     writeJson(h.settings, {
       model: "x",
       hooks: {
-        SessionStart: [{ hooks: [{ type: "command", command: '"$HOME"/.claude/skills/delegate/bin/delegate-hook session-start' }] }],
+        SessionStart: [{ hooks: [own("delegate-hook session-start")] }],
         PreToolUse: [
           { matcher: "Bash", hooks: [other] },
-          { matcher: "Agent|Task", hooks: [{ type: "command", command: '"$HOME"/.claude/skills/delegate/bin/delegate-hook pre-agent' }, other] },
+          { matcher: "Agent|Task", hooks: [own("delegate hook pre-agent"), other] },
         ],
       },
     });
-    expect(h.install().code).toBe(0);
-    const s = readJson(h.settings);
-    expect(s.model).toBe("x");
-    expect(commands(s, "SessionStart")).toEqual([HOOK_COMMANDS.sessionStart]);
-    expect(commands(s, "PreToolUse").sort()).toEqual([HOOK_COMMANDS.preAgent, "echo other", "echo other"].sort());
-    expect(s.hooks.PreToolUse[0]).toEqual({ matcher: "Bash", hooks: [other] });
-    expect(s.hooks.PreToolUse[1]).toEqual({ matcher: "Agent|Task", hooks: [other] });
-    expect(commands(s, "PreToolUse").filter((c) => c.includes("delegate-hook"))).toEqual([]);
+    const r = h.install();
+    expect(r.code).toBe(0);
+    expect(r.stderr).toContain("delegate init");
+    expect(readJson(h.settings)).toEqual({
+      model: "x",
+      hooks: { PreToolUse: [{ matcher: "Bash", hooks: [other] }, { matcher: "Agent|Task", hooks: [other] }] },
+    });
   });
 
-  it("BR-15: installing twice gives the same settings with one entry each", () => {
+  it("BR-15: when only delegate entries were there, hooks disappears; permissions are kept", () => {
     const h = freshHome();
+    writeJson(h.settings, { model: "x", hooks: { PreToolUse: [{ matcher: "Agent|Task", hooks: [own("delegate-hook pre-agent")] }] } });
+    Bun.spawnSync(["chmod", "600", h.settings]);
     h.install();
-    const first = readFileSync(h.settings, "utf8");
-    h.install();
-    expect(readFileSync(h.settings, "utf8")).toBe(first);
-    expect(commands(readJson(h.settings), "PreToolUse")).toEqual([HOOK_COMMANDS.preAgent]);
+    expect(readJson(h.settings)).toEqual({ model: "x" });
+    expect((statSync(h.settings).mode & 0o777).toString(8)).toBe("600");
   });
 
   it("BR-15: a settings.json that is not a JSON object exits 3 and nothing is written", () => {
@@ -124,13 +124,5 @@ describe("hooks in settings.json", () => {
       expect(readFileSync(h.settings, "utf8")).toBe(content);
       expect(existsSync(h.program)).toBe(false);
     }
-  });
-
-  it("BR-15: the file keeps its permissions", () => {
-    const h = freshHome();
-    writeJson(h.settings, { model: "x" });
-    Bun.spawnSync(["chmod", "600", h.settings]);
-    h.install();
-    expect((statSync(h.settings).mode & 0o777).toString(8)).toBe("600");
   });
 });

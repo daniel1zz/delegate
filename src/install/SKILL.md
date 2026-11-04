@@ -27,7 +27,10 @@ Below, `delegate` means `~/.claude/skills/delegate/bin/delegate`.
    `FILL_ME` placeholders if it is missing).
 2. In the project: `delegate init`. It copies the template to
    `.claude/delegate.local.json` (mode 600) and keeps it out of git through
-   `.git/info/exclude`, without touching tracked files. `--force` overwrites.
+   `.git/info/exclude`, without touching tracked files, and registers the two hooks in
+   the project's `.claude/settings.local.json` (also kept out of git). `--force`
+   overwrites the config; without it an existing config is kept and only the hooks are
+   (re)registered.
 3. `delegate check` validates every profile and lists them (`*` marks the default);
    keys are never printed.
 
@@ -127,7 +130,8 @@ worktrees do not have the file; `delegate` reads it from the main checkout.
   env, and also passes it through a temporary `--settings` file (mode 600, removed when
   the worker ends) so a project's `settings.json` env cannot override the endpoint.
 - `delegate hook session-start` / `delegate hook pre-agent`, registered in
-  `~/.claude/settings.json` by `delegate install`: the first tells the session whether
+  each project's `.claude/settings.local.json` by `delegate init` (linked worktrees use the
+  main checkout's copy): the first tells the session whether
   routing is on; the second denies the Agent tool where the config exists (and always
   inside a worker). A broken config keeps the Agent tool blocked rather than falling
   back silently.
