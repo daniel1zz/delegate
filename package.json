@@ -1,0 +1,17 @@
+{
+  "name": "delegate",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "build": "bun build --compile src/cli/main.ts --outfile dist/delegate"
+  },
+  "devDependencies": {
+    "bun-types": "^1.4.4",
+    "typescript": "^7.0.2"
+  },
+  "dependencies": {
+    "citty": "^0.2.2"
+  }
+}
