@@ -1,0 +1,20 @@
+---
+id: BR-2
+title: 参数写错时退出码 2，stderr 说明哪个参数错了，什么也不做
+status: active
+---
+
+## 规则
+
+调用 `delegate` 时出现以下任一情况，退出码 2，stderr 一行以 `delegate: ` 开头、写出出错的参数或子命令，不读配置、不写文件、不启动 worker：没有子命令；未知的子命令或选项；需要值的选项没给值；一个子命令不接受的选项（比如 `--force` 不跟 `init`）；位置参数的个数和子命令要求的不一样（`init`、`check` 不接受位置参数）。`delegate --help` 和 `delegate <子命令> --help` 打印用法并以 0 退出。
+
+## 例子
+
+- `delegate` → 退出码 2，stderr 含 `missing command`
+- `delegate nope` → 退出码 2，stderr 含 `nope`
+- `delegate --nope` → 退出码 2，stderr 含 `--nope`
+- `delegate check --project`（缺目录）→ 退出码 2，stderr 含 `--project`
+- `delegate check --force` → 退出码 2，stderr 含 `--force`
+- `delegate check extra` → 退出码 2，stderr 含 `extra`
+- `delegate --help` → 退出码 0，stdout 列出 `init` 和 `check`
+- `delegate init --help` → 退出码 0，stdout 含 `--force`，不生成任何文件

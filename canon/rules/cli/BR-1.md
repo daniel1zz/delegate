@@ -1,0 +1,31 @@
+---
+id: BR-1
+title: 退出码表：每个结果对应一个固定的退出码
+status: active
+---
+
+## 规则
+
+`delegate` 的每个子命令结束时，退出码只按下表取值；同一种结果在所有子命令里用同一个退出码：
+
+| 退出码 | 含义 |
+|---|---|
+| 0 | 成功 |
+| 1 | 被拒绝：在 worker 里再派 worker、配置文件没被 git 忽略或已被 git 跟踪 |
+| 2 | 用法错误（BR-2） |
+| 3 | 配置或 profile 不存在、不完整、写错，包括模板还没填 |
+| 4 | 环境错误：找不到 `claude` 或 `git` 命令、指定的目录不存在 |
+| 5 | 冲突：要生成的文件已经存在 |
+| 70 | delegate 自己的 bug：没有预料到的异常，stderr 是 `delegate: internal error:` 和调用栈 |
+| 其他 | 派出去的 worker（`claude -p`）自己的退出码，原样返回 |
+
+除 0 以外的每种结果，stderr 都有一行以 `delegate: ` 开头的说明。
+
+## 例子
+
+- `delegate check` 在配置正确的项目里 → 退出码 0
+- `delegate check` 在没被 git 忽略的配置上 → 退出码 1，stderr 以 `delegate: ` 开头
+- `delegate --nope` → 退出码 2
+- `delegate check` 在没有配置文件的项目里 → 退出码 3
+- `delegate check --project /不存在的目录` → 退出码 4
+- 配置已存在时 `delegate init` → 退出码 5

@@ -1,0 +1,216 @@
+import { describe, expect, it } from "bun:test";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { CONFIG_REL, cli, configure, goodConfig, repo, sh, tmp, writeJson } from "../kernel/testkit.ts";
+
+const okLine = (stderr: string) => stderr.split("\n").find((l) => l.startsWith("config ok: "));
+
+describe("config location", () => {
+  it("BR-3: a subdirectory and a linked worktree both read the main checkout's config", () => {
+    const { root, home } = repo();
+    configure(root, home);
+    mkdirSync(join(root, "src"));
+    const fromSub = cli(["check"], { cwd: join(root, "src"), home });
+    expect(fromSub.code).toBe(0);
+    expect(okLine(fromSub.stderr)).toBe(`config ok: ${join(root, CONFIG_REL)}`);
+
+    const wt = join(tmp(), "wt");
+    sh(root, ["git", "worktree", "add", "-q", "-b", "side", wt], home);
+    expect(existsSync(join(wt, CONFIG_REL))).toBe(false);
+    const fromWorktree = cli(["check"], { cwd: wt, home });
+    expect(fromWorktree.code).toBe(0);
+    expect(okLine(fromWorktree.stderr)).toBe(`config ok: ${join(root, CONFIG_REL)}`);
+  });
+
+  it("BR-3: --project wins over CLAUDE_PROJECT_DIR, which wins over the git checkout", () => {
+    const a = repo();
+    configure(a.root, a.home);
+    const b = repo();
+    const viaOption = cli(["check", "--project", a.root], {
+      cwd: b.root,
+      home: a.home,
+      env: { CLAUDE_PROJECT_DIR: b.root },
+    });
+    expect(okLine(viaOption.stderr)).toBe(`config ok: ${join(a.root, CONFIG_REL)}`);
+
+    const viaEnv = cli(["check"], { cwd: b.root, home: a.home, env: { CLAUDE_PROJECT_DIR: a.root } });
+    expect(okLine(viaEnv.stderr)).toBe(`config ok: ${join(a.root, CONFIG_REL)}`);
+  });
+
+  it("BR-3: outside git the current directory is the root; a missing --project directory exits 4", () => {
+    const dir = tmp();
+    writeJson(join(dir, CONFIG_REL), goodConfig);
+    const r = cli(["check"], { cwd: dir, home: tmp() });
+    expect(r.code).toBe(0);
+    expect(okLine(r.stderr)).toBe(`config ok: ${join(dir, CONFIG_REL)}`);
+
+    expect(cli(["check", "--project", join(dir, "nope")], { cwd: dir, home: dir }).code).toBe(4);
+  });
+});
+
+describe("delegate check", () => {
+  it("BR-4: lists every profile sorted, marks the default, and never prints a key", () => {
+    const { root, home } = repo();
+    configure(root, home);
+    const r = cli(["check"], { cwd: root, home });
+    expect(r.code).toBe(0);
+    expect(r.stdout).toBe(
+      "* cheap\tmodel=small-model\tbase_url=http://127.0.0.1:1/cheap\n" +
+        "  strong\tmodel=big-model\tbase_url=http://127.0.0.1:1/strong\n",
+    );
+    expect(r.stdout + r.stderr).not.toContain("SECRET");
+  });
+
+  it("BR-4: lists every problem at once with exit 3, still without keys", () => {
+    const { root, home } = repo();
+    const bad = structuredClone(goodConfig) as Record<string, any>;
+    delete bad["profiles"].cheap.api_key;
+    bad["profiles"].strong.auth_header = "weird";
+    configure(root, home, bad);
+    const r = cli(["check"], { cwd: root, home });
+    expect(r.code).toBe(3);
+    expect(r.stderr).toContain(`profile "cheap": "api_key"`);
+    expect(r.stderr).toContain(`profile "strong": "auth_header"`);
+    expect(r.stdout + r.stderr).not.toContain("SECRET");
+  });
+
+  it("BR-4: each field is held to its type, on both sides of the boundary", () => {
+    const cases: [(c: Record<string, any>) => void, number, string][] = [
+      [(c) => (c["default"] = "nope"), 3, `"default"`],
+      [(c) => (c["profiles"] = {}), 3, `"profiles"`],
+      [(c) => (c["profiles"].cheap.timeout_ms = 0), 3, `"timeout_ms"`],
+      [(c) => (c["profiles"].cheap.timeout_ms = 1), 0, ""],
+      [(c) => (c["route_agent_tool"] = "false"), 3, `"route_agent_tool"`],
+      [(c) => (c["route_agent_tool"] = false), 0, ""],
+      [(c) => (c["profiles"].cheap.models = { haiku: "" }), 3, `"models.haiku"`],
+      [(c) => (c["profiles"].cheap.models = { tiny: "x" }), 3, `"models.tiny"`],
+      [(c) => (c["profiles"].cheap.models = { haiku: "small", subagent: "big" }), 0, ""],
+      [(c) => (c["profiles"].cheap.env = { A: "1", B: 2 }), 0, ""],
+      [(c) => (c["profiles"].cheap.env = { A: true }), 3, `"env.A"`],
+      [(c) => (c["profiles"].cheap.extra_args = ["--max-turns", 3]), 3, `"extra_args"`],
+      [(c) => (c["profiles"].cheap.extra_args = ["--max-turns", "3"]), 0, ""],
+    ];
+    for (const [mutate, code, named] of cases) {
+      const { root, home } = repo();
+      const cfg = structuredClone(goodConfig) as Record<string, any>;
+      mutate(cfg);
+      configure(root, home, cfg);
+      const r = cli(["check"], { cwd: root, home });
+      expect({ code: r.code, named: r.stderr.includes(named) }).toEqual({ code, named: true });
+    }
+  });
+
+  it("BR-4: a file that is not JSON, or not an object, exits 3", () => {
+    for (const content of ["{oops", "[]"]) {
+      const { root, home } = repo();
+      configure(root, home, content);
+      expect(cli(["check"], { cwd: root, home }).code).toBe(3);
+    }
+  });
+});
+
+describe("git guard", () => {
+  it("BR-5: an ignore rule in .gitignore or .git/info/exclude lets it through", () => {
+    const viaGitignore = repo();
+    configure(viaGitignore.root, viaGitignore.home);
+    expect(cli(["check"], { cwd: viaGitignore.root, home: viaGitignore.home }).code).toBe(0);
+
+    const viaExclude = repo();
+    writeJson(join(viaExclude.root, CONFIG_REL), goodConfig);
+    writeFileSync(join(viaExclude.root, ".git/info/exclude"), `/${CONFIG_REL}\n`);
+    expect(cli(["check"], { cwd: viaExclude.root, home: viaExclude.home }).code).toBe(0);
+  });
+
+  it("BR-5: a config git would commit, or has committed, is refused with exit 1 and the fix", () => {
+    const notIgnored = repo();
+    writeJson(join(notIgnored.root, CONFIG_REL), goodConfig);
+    const a = cli(["check"], { cwd: notIgnored.root, home: notIgnored.home });
+    expect(a.code).toBe(1);
+    expect(a.stderr).toContain("info/exclude");
+    expect(a.stdout).toBe("");
+
+    const tracked = repo();
+    configure(tracked.root, tracked.home);
+    sh(tracked.root, ["git", "add", "-f", CONFIG_REL], tracked.home);
+    sh(tracked.root, ["git", "commit", "-q", "-m", "oops"], tracked.home);
+    const b = cli(["check"], { cwd: tracked.root, home: tracked.home });
+    expect(b.code).toBe(1);
+    expect(b.stderr).toContain("git rm --cached");
+  });
+
+  it("BR-5: outside a git repository there is nothing to guard", () => {
+    const dir = tmp();
+    writeJson(join(dir, CONFIG_REL), goodConfig);
+    expect(cli(["check"], { cwd: dir, home: tmp() }).code).toBe(0);
+  });
+});
+
+describe("delegate init", () => {
+  const template = (home: string) => join(home, ".claude/delegate.template.json");
+
+  it("BR-6: copies the template with mode 600 and ignores it through .git/info/exclude only", () => {
+    const { root, home } = repo();
+    writeJson(template(home), goodConfig);
+    const r = cli(["init"], { cwd: root, home });
+    expect(r.code).toBe(0);
+    const cfg = join(root, CONFIG_REL);
+    expect(JSON.parse(readFileSync(cfg, "utf8"))).toEqual(goodConfig);
+    expect(statSync(cfg).mode & 0o777).toBe(0o600);
+    expect(readFileSync(join(root, ".git/info/exclude"), "utf8")).toContain(`\n/${CONFIG_REL}\n`);
+    expect(sh(root, ["git", "status", "--porcelain"], home)).toBe("");
+    expect(r.stdout).toContain("* cheap");
+  });
+
+  it("BR-6: a second run exits 5 and keeps the file; --force overwrites without a second exclude line", () => {
+    const { root, home } = repo();
+    writeJson(template(home), goodConfig);
+    cli(["init"], { cwd: root, home });
+    const cfg = join(root, CONFIG_REL);
+    writeFileSync(cfg, JSON.stringify({ ...goodConfig, default: "strong" }));
+    const again = cli(["init"], { cwd: root, home });
+    expect(again.code).toBe(5);
+    expect(JSON.parse(readFileSync(cfg, "utf8")).default).toBe("strong");
+
+    expect(cli(["init", "--force"], { cwd: root, home }).code).toBe(0);
+    expect(JSON.parse(readFileSync(cfg, "utf8")).default).toBe("cheap");
+    const lines = readFileSync(join(root, ".git/info/exclude"), "utf8").split("\n");
+    expect(lines.filter((l) => l === `/${CONFIG_REL}`)).toHaveLength(1);
+  });
+
+  it("BR-6: a project that already ignores it leaves .git/info/exclude alone", () => {
+    const { root, home } = repo();
+    writeFileSync(join(root, ".gitignore"), `/${CONFIG_REL}\n`);
+    const before = readFileSync(join(root, ".git/info/exclude"), "utf8");
+    writeJson(template(home), goodConfig);
+    expect(cli(["init"], { cwd: root, home }).code).toBe(0);
+    expect(readFileSync(join(root, ".git/info/exclude"), "utf8")).toBe(before);
+  });
+
+  it("BR-6: no template writes a FILL_ME skeleton and exits 3; an unfilled or invalid template exits 3", () => {
+    const { root, home } = repo();
+    const first = cli(["init"], { cwd: root, home });
+    expect(first.code).toBe(3);
+    expect(readFileSync(template(home), "utf8")).toContain("FILL_ME");
+    expect(statSync(template(home)).mode & 0o777).toBe(0o600);
+    expect(existsSync(join(root, CONFIG_REL))).toBe(false);
+
+    expect(cli(["init"], { cwd: root, home }).code).toBe(3);
+    expect(existsSync(join(root, CONFIG_REL))).toBe(false);
+
+    const noModel = structuredClone(goodConfig) as Record<string, any>;
+    delete noModel["profiles"].cheap.model;
+    writeJson(template(home), noModel);
+    const invalid = cli(["init"], { cwd: root, home });
+    expect(invalid.code).toBe(3);
+    expect(invalid.stderr).toContain(`"model"`);
+    expect(existsSync(join(root, CONFIG_REL))).toBe(false);
+  });
+
+  it("BR-6: outside git it only writes the config", () => {
+    const dir = tmp();
+    const home = tmp();
+    writeJson(template(home), goodConfig);
+    expect(cli(["init"], { cwd: dir, home }).code).toBe(0);
+    expect(existsSync(join(dir, CONFIG_REL))).toBe(true);
+  });
+});

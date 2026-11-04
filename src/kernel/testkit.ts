@@ -1,0 +1,99 @@
+// Test helpers: drive the real CLI entry point in throwaway directories.
+// Never touches the real ~/.claude: every run gets HOME set to a temporary directory.
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+
+export const MAIN = new URL("../cli/main.ts", import.meta.url).pathname;
+
+export function tmp(prefix = "delegate-test-"): string {
+  // reason: macOS tmpdir is a symlink (/var → /private/var); git prints real paths.
+  return mkdtempSync(join(realpathSync(tmpdir()), prefix));
+}
+
+export interface RunResult {
+  code: number;
+  stdout: string;
+  stderr: string;
+}
+
+export interface RunOptions {
+  cwd: string;
+  home: string;
+  env?: Record<string, string>;
+  stdin?: string;
+}
+
+function baseEnv(home: string): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const k of ["PATH", "TMPDIR", "LANG", "USER"]) {
+    const v = process.env[k];
+    if (v !== undefined) env[k] = v;
+  }
+  return {
+    ...env,
+    HOME: home,
+    GIT_AUTHOR_NAME: "test",
+    GIT_AUTHOR_EMAIL: "test@example.com",
+    GIT_COMMITTER_NAME: "test",
+    GIT_COMMITTER_EMAIL: "test@example.com",
+    GIT_CONFIG_NOSYSTEM: "1",
+  };
+}
+
+export function cli(args: string[], opts: RunOptions): RunResult {
+  const r = Bun.spawnSync([process.execPath, MAIN, ...args], {
+    cwd: opts.cwd,
+    env: { ...baseEnv(opts.home), ...opts.env },
+    stdin: opts.stdin === undefined ? "ignore" : Buffer.from(opts.stdin),
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  return { code: r.exitCode ?? -1, stdout: r.stdout.toString(), stderr: r.stderr.toString() };
+}
+
+export function sh(cwd: string, cmd: string[], home: string): string {
+  const r = Bun.spawnSync(cmd, { cwd, env: baseEnv(home), stdout: "pipe", stderr: "pipe" });
+  if (r.exitCode !== 0) throw new Error(`${cmd.join(" ")} failed: ${r.stderr.toString()}`);
+  return r.stdout.toString();
+}
+
+/** A fresh git repository with one commit, plus a HOME directory next to it. */
+export function repo(): { root: string; home: string } {
+  const base = tmp();
+  const root = join(base, "project");
+  const home = join(base, "home");
+  mkdirSync(root);
+  mkdirSync(home);
+  sh(root, ["git", "init", "-q", "-b", "main"], home);
+  sh(root, ["git", "commit", "-q", "--allow-empty", "-m", "init"], home);
+  return { root, home };
+}
+
+export const CONFIG_REL = ".claude/delegate.local.json";
+
+export const goodConfig = {
+  default: "cheap",
+  profiles: {
+    cheap: { base_url: "http://127.0.0.1:1/cheap", api_key: "sk-cheap-SECRET", model: "small-model" },
+    strong: {
+      base_url: "http://127.0.0.1:1/strong",
+      api_key: "sk-strong-SECRET",
+      auth_header: "x-api-key",
+      model: "big-model",
+    },
+  },
+};
+
+export function writeJson(path: string, value: unknown): void {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, typeof value === "string" ? value : JSON.stringify(value, null, 2));
+}
+
+/** Writes the project config and ignores it through .gitignore. */
+export function configure(root: string, home: string, config: unknown = goodConfig): void {
+  writeJson(join(root, CONFIG_REL), config);
+  writeFileSync(join(root, ".gitignore"), `/${CONFIG_REL}\n`);
+  sh(root, ["git", "add", ".gitignore"], home);
+  sh(root, ["git", "commit", "-q", "-m", "ignore config"], home);
+}

@@ -1,0 +1,114 @@
+import { existsSync, readFileSync } from "node:fs";
+import { Exit, fail } from "../kernel/errors.ts";
+
+export type ModelAlias = "opus" | "sonnet" | "haiku" | "subagent";
+export const MODEL_ALIASES: readonly ModelAlias[] = ["opus", "sonnet", "haiku", "subagent"];
+
+export interface Profile {
+  base_url: string;
+  api_key: string;
+  model: string;
+  auth_header?: "bearer" | "x-api-key";
+  models?: Partial<Record<ModelAlias, string>>;
+  timeout_ms?: number;
+  permission_mode?: string;
+  env?: Record<string, string | number>;
+  extra_args?: string[];
+}
+
+export interface Config {
+  profiles: Record<string, Profile>;
+  default?: string;
+  permission_mode?: string;
+  route_agent_tool?: boolean;
+}
+
+const isObject = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+const isNonEmptyString = (v: unknown): v is string => typeof v === "string" && v !== "";
+
+function profileProblems(name: string, p: unknown): string[] {
+  const at = `profile "${name}"`;
+  if (!isObject(p)) return [`${at} is not an object`];
+  const out: string[] = [];
+  for (const field of ["base_url", "api_key", "model"]) {
+    if (!isNonEmptyString(p[field])) out.push(`${at}: "${field}" is missing or not a non-empty string`);
+  }
+  if (p["auth_header"] !== undefined && p["auth_header"] !== "bearer" && p["auth_header"] !== "x-api-key") {
+    out.push(`${at}: "auth_header" must be "bearer" or "x-api-key"`);
+  }
+  const models = p["models"];
+  if (models !== undefined) {
+    if (!isObject(models)) out.push(`${at}: "models" must be an object`);
+    else {
+      for (const [k, v] of Object.entries(models)) {
+        if (!(MODEL_ALIASES as readonly string[]).includes(k)) {
+          out.push(`${at}: "models.${k}" is not one of ${MODEL_ALIASES.join(", ")}`);
+        } else if (!isNonEmptyString(v)) out.push(`${at}: "models.${k}" must be a non-empty string`);
+      }
+    }
+  }
+  const t = p["timeout_ms"];
+  if (t !== undefined && !(typeof t === "number" && Number.isInteger(t) && t > 0)) {
+    out.push(`${at}: "timeout_ms" must be a positive integer`);
+  }
+  if (p["permission_mode"] !== undefined && !isNonEmptyString(p["permission_mode"])) {
+    out.push(`${at}: "permission_mode" must be a non-empty string`);
+  }
+  const env = p["env"];
+  if (env !== undefined) {
+    if (!isObject(env)) out.push(`${at}: "env" must be an object`);
+    else {
+      for (const [k, v] of Object.entries(env)) {
+        if (typeof v !== "string" && typeof v !== "number") out.push(`${at}: "env.${k}" must be a string or number`);
+      }
+    }
+  }
+  const extra = p["extra_args"];
+  if (extra !== undefined && !(Array.isArray(extra) && extra.every((a) => typeof a === "string"))) {
+    out.push(`${at}: "extra_args" must be an array of strings`);
+  }
+  return out;
+}
+
+/** Every problem of a parsed config, one message each (BR-4); empty when it is valid. */
+export function configProblems(raw: unknown): string[] {
+  if (!isObject(raw)) return ["the config is not a JSON object"];
+  const out: string[] = [];
+  const profiles = raw["profiles"];
+  if (!isObject(profiles) || Object.keys(profiles).length === 0) {
+    out.push(`"profiles" must be an object with at least one profile`);
+  } else {
+    for (const [name, p] of Object.entries(profiles)) out.push(...profileProblems(name, p));
+  }
+  const def = raw["default"];
+  if (def !== undefined && !(typeof def === "string" && isObject(profiles) && Object.hasOwn(profiles, def))) {
+    out.push(`"default" must name one of the profiles`);
+  }
+  if (raw["permission_mode"] !== undefined && !isNonEmptyString(raw["permission_mode"])) {
+    out.push(`"permission_mode" must be a non-empty string`);
+  }
+  if (raw["route_agent_tool"] !== undefined && typeof raw["route_agent_tool"] !== "boolean") {
+    out.push(`"route_agent_tool" must be true or false`);
+  }
+  return out;
+}
+
+/** Reads a JSON file; a missing file or invalid JSON is a config error (BR-1). */
+export function readJson(path: string, missingHint: string): unknown {
+  if (!existsSync(path)) fail(Exit.config, `no config at ${path} (${missingHint})`);
+  const text = readFileSync(path, "utf8");
+  try {
+    return JSON.parse(text);
+  } catch (e) {
+    return fail(Exit.config, `${path} is not valid JSON: ${(e as Error).message}`);
+  }
+}
+
+/** Reads and validates a config, failing with every problem listed (BR-4). */
+export function loadConfig(path: string): Config {
+  const raw = readJson(path, "run: delegate init");
+  const problems = configProblems(raw);
+  if (problems.length > 0) fail(Exit.config, [`invalid config ${path}:`, ...problems].join("\n"));
+  return raw as Config;
+}
