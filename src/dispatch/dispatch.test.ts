@@ -1,0 +1,237 @@
+import { describe, expect, it } from "bun:test";
+import { existsSync, mkdirSync, realpathSync } from "node:fs";
+import { join } from "node:path";
+import { CONFIG_REL, cli, configure, fakeClaude, goodConfig, repo, writeJson } from "../kernel/testkit.ts";
+
+type Cfg = Record<string, any>;
+
+/** A configured project plus a fake claude on PATH; `go` runs `delegate run ...` there. */
+function setup(config: Cfg = goodConfig) {
+  const { root, home } = repo();
+  configure(root, home, config);
+  const fake = fakeClaude();
+  const go = (args: string[], extra: { env?: Record<string, string>; stdin?: string; cwd?: string } = {}) =>
+    cli(["run", ...args], {
+      cwd: extra.cwd ?? root,
+      home,
+      env: { PATH: fake.path, ...extra.env },
+      ...(extra.stdin === undefined ? {} : { stdin: extra.stdin }),
+    });
+  return { root, home, fake, go };
+}
+
+const mutated = (f: (c: Cfg) => void): Cfg => {
+  const c = structuredClone(goodConfig) as Cfg;
+  f(c);
+  return c;
+};
+
+/** The worker's arguments after --settings <file>, which differs per run. */
+const argsAfterSettings = (argv: string[]) => argv.slice(argv.indexOf("--settings") + 2);
+
+describe("nested delegation", () => {
+  it("BR-7: inside a worker, delegate run refuses with exit 1 before reading any config", () => {
+    const s = setup();
+    const r = s.go(["do x"], { env: { CLAUDE_DELEGATE_CHILD: "1" } });
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain("worker");
+    expect(s.fake.called()).toBe(false);
+
+    const bare = repo();
+    const noConfig = cli(["run", "do x"], { cwd: bare.root, home: bare.home, env: { CLAUDE_DELEGATE_CHILD: "1" } });
+    expect(noConfig.code).toBe(1);
+  });
+
+  it("BR-7: check still works inside a worker, and an empty marker does not count", () => {
+    const s = setup();
+    expect(cli(["check"], { cwd: s.root, home: s.home, env: { CLAUDE_DELEGATE_CHILD: "1" } }).code).toBe(0);
+    expect(s.go(["do x"], { env: { CLAUDE_DELEGATE_CHILD: "" } }).code).toBe(0);
+    expect(s.fake.called()).toBe(true);
+  });
+});
+
+describe("profile choice", () => {
+  it("BR-8: --profile wins, otherwise the config's default", () => {
+    const s = setup();
+    s.go(["do x"]);
+    expect(s.fake.read().env["CLAUDE_DELEGATE_PROFILE"]).toBe("cheap");
+    s.go(["--profile", "strong", "do x"]);
+    expect(s.fake.read().env["CLAUDE_DELEGATE_PROFILE"]).toBe("strong");
+  });
+
+  it("BR-8: no default and no --profile, or an unknown profile, exits 3 without starting a worker", () => {
+    const noDefault = setup(mutated((c) => delete c["default"]));
+    const a = noDefault.go(["do x"]);
+    expect(a.code).toBe(3);
+    expect(a.stderr).toContain("--profile");
+    expect(a.stderr).toContain("default");
+
+    const s = setup();
+    const b = s.go(["--profile", "nope", "do x"]);
+    expect(b.code).toBe(3);
+    expect(b.stderr).toContain("cheap, strong");
+    expect(noDefault.fake.called() || s.fake.called()).toBe(false);
+  });
+
+  it("BR-8: a missing, unignored or partly invalid config stops the run before the worker", () => {
+    const missing = repo();
+    const fake = fakeClaude();
+    expect(cli(["run", "x"], { cwd: missing.root, home: missing.home, env: { PATH: fake.path } }).code).toBe(3);
+
+    const unignored = repo();
+    writeJson(join(unignored.root, CONFIG_REL), goodConfig);
+    expect(cli(["run", "x"], { cwd: unignored.root, home: unignored.home, env: { PATH: fake.path } }).code).toBe(1);
+
+    const otherBroken = setup(mutated((c) => delete c["profiles"].strong.api_key));
+    expect(otherBroken.go(["do x"]).code).toBe(3);
+    expect(fake.called() || otherBroken.fake.called()).toBe(false);
+  });
+});
+
+describe("worker environment", () => {
+  const parent = {
+    ANTHROPIC_API_KEY: "parent-key",
+    ANTHROPIC_AUTH_TOKEN: "parent-token",
+    CLAUDE_CODE_OAUTH_TOKEN: "parent-oauth",
+    ANTHROPIC_BASE_URL: "http://parent.example",
+    CLAUDE_CODE_USE_BEDROCK: "1",
+    CLAUDE_CODE_USE_VERTEX: "1",
+    CLAUDE_CODE_USE_FOUNDRY: "1",
+    UNRELATED: "kept",
+  };
+
+  it("BR-9: inherited credentials are dropped and the profile's provider takes their place", () => {
+    const s = setup();
+    expect(s.go(["do x"], { env: parent }).code).toBe(0);
+    const env = s.fake.read().env;
+    expect(env["ANTHROPIC_BASE_URL"]).toBe("http://127.0.0.1:1/cheap");
+    expect(env["ANTHROPIC_AUTH_TOKEN"]).toBe("sk-cheap-SECRET");
+    for (const k of ["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"]) {
+      expect(env[k]).toBeUndefined();
+    }
+    expect(env["UNRELATED"]).toBe("kept");
+    expect(env["CLAUDE_DELEGATE_CHILD"]).toBe("1");
+  });
+
+  it("BR-9: x-api-key profiles get ANTHROPIC_API_KEY and no bearer token", () => {
+    const s = setup();
+    s.go(["--profile", "strong", "do x"], { env: parent });
+    const env = s.fake.read().env;
+    expect(env["ANTHROPIC_API_KEY"]).toBe("sk-strong-SECRET");
+    expect(env["ANTHROPIC_AUTH_TOKEN"]).toBeUndefined();
+  });
+
+  it("BR-9: every model alias maps to a model the provider serves; timeout and env pass through", () => {
+    const s = setup(
+      mutated((c) => {
+        c["profiles"].cheap.models = { haiku: "tiny" };
+        c["profiles"].cheap.timeout_ms = 600000;
+        c["profiles"].cheap.env = { X: 2 };
+      }),
+    );
+    s.go(["do x"]);
+    const env = s.fake.read().env;
+    expect(env["ANTHROPIC_MODEL"]).toBe("small-model");
+    expect(env["ANTHROPIC_DEFAULT_HAIKU_MODEL"]).toBe("tiny");
+    expect(env["ANTHROPIC_SMALL_FAST_MODEL"]).toBe("tiny");
+    for (const k of ["ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL"]) {
+      expect(env[k]).toBe("small-model");
+    }
+    expect(env["API_TIMEOUT_MS"]).toBe("600000");
+    expect(env["X"]).toBe("2");
+  });
+
+  it("BR-9: the same provider variables go in a private --settings file that is gone afterwards; no key on the command line", () => {
+    const s = setup();
+    s.go(["do x"], { env: parent });
+    const rec = s.fake.read();
+    expect(rec.settingsMode).toBe("600");
+    const provider = Object.fromEntries(Object.entries(rec.settings!.env));
+    for (const [k, v] of Object.entries(provider)) expect(rec.env[k]).toBe(v);
+    expect(provider["ANTHROPIC_AUTH_TOKEN"]).toBe("sk-cheap-SECRET");
+    expect(provider["CLAUDE_DELEGATE_CHILD"]).toBeUndefined();
+    expect(existsSync(rec.settingsPath!)).toBe(false);
+    expect(rec.argv.join(" ")).not.toContain("SECRET");
+  });
+});
+
+describe("worker command line", () => {
+  it("BR-10: the default command line, with a fresh session id and the prompt after --", () => {
+    const s = setup();
+    s.go(["do x"]);
+    const { argv, stdin } = s.fake.read();
+    expect(argv.slice(0, 7)).toEqual(["-p", "--output-format", "json", "--permission-mode", "bypassPermissions", "--model", "small-model"]);
+    expect(argv[7]).toBe("--settings");
+    const rest = argsAfterSettings(argv);
+    expect(rest[0]).toBe("--session-id");
+    expect(rest[1]).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+    expect(rest.slice(2)).toEqual(["--", "do x"]);
+    expect(stdin).toBe("");
+  });
+
+  it("BR-10: the profile's permission mode beats the top-level one", () => {
+    const top = setup(mutated((c) => (c["permission_mode"] = "acceptEdits")));
+    top.go(["do x"]);
+    expect(top.fake.read().argv[4]).toBe("acceptEdits");
+    const both = setup(mutated((c) => ((c["permission_mode"] = "acceptEdits"), (c["profiles"].cheap.permission_mode = "plan"))));
+    both.go(["do x"]);
+    expect(both.fake.read().argv[4]).toBe("plan");
+  });
+
+  it("BR-10: --resume, -n, -w, -r and extra_args land where they should", () => {
+    const s = setup(mutated((c) => (c["profiles"].cheap.extra_args = ["--max-turns", "3"])));
+    s.go(["--resume", "abc", "-n", "w1", "-w", "wt1", "-r", "main", "do x"]);
+    const rest = argsAfterSettings(s.fake.read().argv);
+    expect(rest.slice(0, 6)).toEqual(["--resume", "abc", "-n", "w1", "-w", "wt1"]);
+    expect(rest).not.toContain("--session-id");
+    expect(rest[6]).toBe("--append-system-prompt");
+    expect(rest[7]).toContain('"main"');
+    expect(rest[7]).toContain("SendMessage");
+    expect(rest.slice(8)).toEqual(["--max-turns", "3", "--", "do x"]);
+  });
+
+  it("BR-10: -C picks the worker's directory; a missing one exits 4 without a worker", () => {
+    const s = setup();
+    mkdirSync(join(s.root, "sub"));
+    s.go(["-C", "sub", "do x"]);
+    expect(realpathSync(s.fake.read().cwd)).toBe(join(s.root, "sub"));
+    const fresh = setup();
+    expect(fresh.go(["-C", "/does/not/exist", "do x"]).code).toBe(4);
+    expect(fresh.fake.called()).toBe(false);
+  });
+
+  it("BR-10: '-' reads the prompt from stdin, and a prompt starting with a dash stays a prompt", () => {
+    const s = setup();
+    s.go(["-"], { stdin: "from stdin" });
+    expect(s.fake.read().argv.slice(-2)).toEqual(["--", "from stdin"]);
+    s.go(["--", "-x starts with a dash"]);
+    expect(s.fake.read().argv.slice(-2)).toEqual(["--", "-x starts with a dash"]);
+  });
+});
+
+describe("output and exit code", () => {
+  it("BR-11: worker stdout and exit code come back unchanged", () => {
+    const s = setup();
+    const ok = s.go(["do x"]);
+    expect(ok.stdout).toBe('{"result":"ok"}');
+    expect(ok.code).toBe(0);
+    expect(s.go(["do x"], { env: { FAKE_CLAUDE_EXIT: "7" } }).code).toBe(7);
+    expect(s.go(["do x"], { env: { FAKE_CLAUDE_SIGNAL: "SIGTERM" } }).code).toBe(143);
+  });
+
+  it("BR-11: one stderr line before the worker names profile, model, mode and session", () => {
+    const s = setup();
+    const r = s.go(["do x"]);
+    const session = argsAfterSettings(s.fake.read().argv)[1];
+    expect(r.stderr.split("\n")[0]).toBe(`delegate: profile=cheap model=small-model mode=bypassPermissions session=${session}`);
+    expect(s.go(["--resume", "abc", "do x"]).stderr).toContain("session=abc");
+  });
+
+  it("BR-11: without claude on PATH, exit 4", () => {
+    const { root, home } = repo();
+    configure(root, home);
+    const r = cli(["run", "do x"], { cwd: root, home, env: { PATH: "/usr/bin:/bin" } });
+    expect(r.code).toBe(4);
+    expect(r.stderr).toContain("claude");
+  });
+});

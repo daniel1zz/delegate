@@ -1,6 +1,6 @@
 // Test helpers: drive the real CLI entry point in throwaway directories.
 // Never touches the real ~/.claude: every run gets HOME set to a temporary directory.
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 export const MAIN = new URL("../cli/main.ts", import.meta.url).pathname;
@@ -104,4 +104,52 @@ export function configure(root: string, home: string, config: unknown = goodConf
   writeFileSync(join(root, ".gitignore"), `/${CONFIG_REL}\n`);
   sh(root, ["git", "add", ".gitignore"], home);
   sh(root, ["git", "commit", "-q", "-m", "ignore config"], home);
+}
+
+export interface WorkerRecord {
+  argv: string[];
+  env: Record<string, string>;
+  cwd: string;
+  settingsPath: string | null;
+  settings: { env: Record<string, string> } | null;
+  settingsMode: string | null;
+  stdin: string;
+}
+
+/**
+ * A stand-in for the `claude` binary: records what it was started with into a JSON file,
+ * prints FAKE_CLAUDE_STDOUT (default {"result":"ok"}) and exits with FAKE_CLAUDE_EXIT, or kills
+ * itself with FAKE_CLAUDE_SIGNAL. No model request is ever sent.
+ */
+export function fakeClaude(): { path: string; read(): WorkerRecord; called(): boolean } {
+  const dir = tmp("fake-claude-");
+  const log = join(dir, "record.json");
+  const bin = join(dir, "bin");
+  mkdirSync(bin);
+  const script = join(bin, "claude");
+  writeFileSync(
+    script,
+    `#!${process.execPath}
+const fs = require("node:fs");
+const argv = process.argv.slice(2);
+const i = argv.indexOf("--settings");
+const settingsPath = i >= 0 ? argv[i + 1] : null;
+const record = {
+  argv, env: process.env, cwd: process.cwd(), settingsPath,
+  settings: settingsPath ? JSON.parse(fs.readFileSync(settingsPath, "utf8")) : null,
+  settingsMode: settingsPath ? (fs.statSync(settingsPath).mode & 0o777).toString(8) : null,
+  stdin: fs.readFileSync(0, "utf8"),
+};
+fs.writeFileSync(${JSON.stringify(log)}, JSON.stringify(record));
+if (process.env.FAKE_CLAUDE_SIGNAL) process.kill(process.pid, process.env.FAKE_CLAUDE_SIGNAL);
+process.stdout.write(process.env.FAKE_CLAUDE_STDOUT ?? '{"result":"ok"}');
+process.exit(Number(process.env.FAKE_CLAUDE_EXIT ?? 0));
+`,
+    { mode: 0o755 },
+  );
+  return {
+    path: `${bin}:${process.env["PATH"] ?? ""}`,
+    read: () => JSON.parse(readFileSync(log, "utf8")) as WorkerRecord,
+    called: () => existsSync(log),
+  };
 }

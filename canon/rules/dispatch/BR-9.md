@@ -1,0 +1,24 @@
+---
+id: BR-9
+title: worker 只用配置的 provider：环境变量和 --settings 都指向它，继承的登录信息被清掉
+status: active
+---
+
+## 规则
+
+`delegate run` 启动 worker 时，worker 进程的环境变量：
+
+- 先删掉继承的 `ANTHROPIC_API_KEY`、`ANTHROPIC_AUTH_TOKEN`、`CLAUDE_CODE_OAUTH_TOKEN`、`ANTHROPIC_BASE_URL`、`CLAUDE_CODE_USE_BEDROCK`、`CLAUDE_CODE_USE_VERTEX`、`CLAUDE_CODE_USE_FOUNDRY`；
+- 再设置下面这组「provider 变量」（`<p>` 是所选 profile）：`ANTHROPIC_BASE_URL` = `<p>.base_url`；`<p>.auth_header` 是 `"x-api-key"` 时 `ANTHROPIC_API_KEY` = `<p>.api_key`，否则（没写或 `"bearer"`）`ANTHROPIC_AUTH_TOKEN` = `<p>.api_key`，两者只设一个；`ANTHROPIC_MODEL` = `<p>.model`；`ANTHROPIC_DEFAULT_OPUS_MODEL`、`ANTHROPIC_DEFAULT_SONNET_MODEL`、`ANTHROPIC_DEFAULT_HAIKU_MODEL`、`CLAUDE_CODE_SUBAGENT_MODEL` 分别取 `<p>.models` 的 `opus`、`sonnet`、`haiku`、`subagent`，没写的取 `<p>.model`；`ANTHROPIC_SMALL_FAST_MODEL` 与 `ANTHROPIC_DEFAULT_HAIKU_MODEL` 相同；写了 `<p>.timeout_ms` 时 `API_TIMEOUT_MS` = 它的十进制字符串；最后 `<p>.env` 的每一项（数字转成十进制字符串），同名时覆盖前面的值；
+- 再设置 `CLAUDE_DELEGATE_CHILD=1` 和 `CLAUDE_DELEGATE_PROFILE=<所选 profile 名>`。
+
+同一组 provider 变量还写进一个只有当前用户可读写（权限 600）的临时 JSON 文件 `{"env": {...}}`，用 `--settings <文件>` 传给 worker，这样项目自己的 settings 里的 `env` 不能把 worker 指回别的地址。worker 结束后这个文件被删除。key 不出现在 worker 的命令行参数里。
+
+## 例子
+
+- 父进程有 `ANTHROPIC_API_KEY=parent`、`CLAUDE_CODE_OAUTH_TOKEN=parent`、`CLAUDE_CODE_USE_BEDROCK=1`，profile 默认 `auth_header` → worker 环境里 `ANTHROPIC_AUTH_TOKEN` 是配置的 key，没有 `ANTHROPIC_API_KEY`、`CLAUDE_CODE_OAUTH_TOKEN`、`CLAUDE_CODE_USE_BEDROCK`
+- `auth_header: "x-api-key"` → worker 环境里 `ANTHROPIC_API_KEY` 是配置的 key，没有 `ANTHROPIC_AUTH_TOKEN`
+- `model: "small"`，`models: {haiku: "tiny"}` → `ANTHROPIC_DEFAULT_HAIKU_MODEL` 和 `ANTHROPIC_SMALL_FAST_MODEL` 是 `tiny`，`ANTHROPIC_DEFAULT_OPUS_MODEL`、`ANTHROPIC_DEFAULT_SONNET_MODEL`、`CLAUDE_CODE_SUBAGENT_MODEL` 是 `small`
+- `timeout_ms: 600000`，`env: {"X": 2}` → `API_TIMEOUT_MS=600000`，`X=2`
+- worker 运行时 `--settings` 指向的文件权限是 `-rw-------`，内容的 `env` 与上面的 provider 变量相同；`delegate` 退出后文件不存在
+- worker 的命令行参数里没有 `api_key` 的值

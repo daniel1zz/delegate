@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { CONFIG_REL, cli, configure, goodConfig, repo, writeJson } from "../kernel/testkit.ts";
+import { CONFIG_REL, cli, configure, fakeClaude, goodConfig, repo, writeJson } from "../kernel/testkit.ts";
 
 describe("exit codes", () => {
   it("BR-1: each outcome maps to its fixed exit code, and every failure explains itself on stderr", () => {
@@ -33,6 +33,13 @@ describe("exit codes", () => {
     const conflict = cli(["init"], { cwd: empty.root, home: empty.home });
     expect(conflict.code).toBe(5);
     expect(conflict.stderr.startsWith("delegate: ")).toBe(true);
+
+    const fake = fakeClaude();
+    const worker = cli(["run", "do x"], { cwd: ok.root, home: ok.home, env: { PATH: fake.path, FAKE_CLAUDE_EXIT: "7" } });
+    expect(worker.code).toBe(7);
+    const nested = cli(["run", "do x"], { cwd: ok.root, home: ok.home, env: { PATH: fake.path, CLAUDE_DELEGATE_CHILD: "1" } });
+    expect(nested.code).toBe(1);
+    expect(nested.stderr.startsWith("delegate: ")).toBe(true);
   });
 });
 
@@ -49,6 +56,10 @@ describe("usage errors", () => {
       [["check", "--project"], "--project"],
       [["check", "--force"], "--force"],
       [["check", "extra"], "extra"],
+      [["run"], "run"],
+      [["run", "a", "b"], "quote the prompt"],
+      [["run", ""], "empty"],
+      [["run", "--profile"], "--profile"],
     ];
     for (const [args, named] of cases) {
       const r = run(...args);
@@ -57,6 +68,9 @@ describe("usage errors", () => {
       expect(r.stderr.startsWith("delegate: ")).toBe(true);
       expect(r.stdout).toBe("");
     }
+    const emptyStdin = cli(["run", "-"], { cwd: root, home, stdin: "" });
+    expect(emptyStdin.code).toBe(2);
+    expect(emptyStdin.stderr).toContain("empty");
   });
 
   it("BR-2: --help prints usage and exits 0 without doing anything", () => {
@@ -64,6 +78,7 @@ describe("usage errors", () => {
     expect(top.code).toBe(0);
     expect(top.stdout).toContain("init");
     expect(top.stdout).toContain("check");
+    expect(top.stdout).toContain("run");
 
     const fresh = repo();
     const sub = cli(["init", "--help"], { cwd: fresh.root, home: fresh.home });

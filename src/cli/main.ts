@@ -2,23 +2,26 @@
 import { check } from "../config/check.ts";
 import { init } from "../config/init.ts";
 import { projectRoot } from "../config/locate.ts";
+import { refuseNested, run } from "../dispatch/run.ts";
 import { DelegateError, Exit, fail } from "../kernel/errors.ts";
 import { type Output, processOutput } from "../kernel/io.ts";
 import { type CommandSpec, parseArgs } from "./args.ts";
 
 const project = { names: ["--project"], key: "project", takesValue: true } as const;
+const valued = (key: string, ...names: string[]) => ({ names, key, takesValue: true });
 
 interface Command {
   summary: string;
   usage: string;
   spec: CommandSpec;
-  run(parsed: ReturnType<typeof parseArgs>, ctx: Context): number;
+  run(parsed: ReturnType<typeof parseArgs>, ctx: Context): number | Promise<number>;
 }
 
 interface Context {
   env: Record<string, string | undefined>;
   cwd: string;
   io: Output;
+  readStdin(): Promise<string>;
 }
 
 const commands: Record<string, Command> = {
@@ -38,6 +41,47 @@ const commands: Record<string, Command> = {
     spec: { options: [project], positionals: 0 },
     run: (p, ctx) => check(projectRoot(p.values["project"], ctx.env, ctx.cwd), ctx.io),
   },
+  run: {
+    summary: "run one task in a claude -p worker on the project's configured provider",
+    usage: [
+      "delegate run [options] <prompt | ->",
+      "",
+      "  -p, --profile NAME     profile from the config (default: the config's \"default\")",
+      "  -n, --name NAME        display name of the worker session",
+      "  -C, --cwd DIR          run the worker in DIR (for example a worktree you created)",
+      "  -w, --worktree NAME    let claude create a git worktree named NAME for the worker",
+      "  -r, --report-to NAME   your own session name; the worker may SendMessage it when blocked",
+      "      --resume ID        continue an earlier worker session",
+      "      --project DIR      project root holding .claude/delegate.local.json",
+      "",
+      "A prompt of \"-\" is read from stdin. The worker's JSON result goes to stdout; the",
+      "session id is printed to stderr before the worker starts.",
+    ].join("\n"),
+    spec: {
+      options: [
+        project,
+        valued("profile", "-p", "--profile"),
+        valued("name", "-n", "--name"),
+        valued("cwd", "-C", "--cwd"),
+        valued("worktree", "-w", "--worktree"),
+        valued("reportTo", "-r", "--report-to"),
+        valued("resume", "--resume"),
+      ],
+      positionals: 1,
+    },
+    run: async (p, ctx) => {
+      refuseNested(ctx.env);
+      const arg = p.positionals[0]!;
+      const prompt = arg === "-" ? await ctx.readStdin() : arg;
+      if (prompt.trim() === "") fail(Exit.usage, `run: the prompt is empty${arg === "-" ? " (nothing on stdin)" : ""}`);
+      const v = p.values;
+      return run(
+        projectRoot(v["project"], ctx.env, ctx.cwd),
+        { prompt, profile: v["profile"], name: v["name"], cwd: v["cwd"], worktree: v["worktree"], reportTo: v["reportTo"], resume: v["resume"] },
+        ctx,
+      );
+    },
+  },
 };
 
 function usage(): string {
@@ -52,7 +96,7 @@ function usage(): string {
   ].join("\n");
 }
 
-export function main(argv: readonly string[], ctx: Context): number {
+export async function main(argv: readonly string[], ctx: Context): Promise<number> {
   try {
     const [name, ...rest] = argv;
     if (name === undefined) fail(Exit.usage, `missing command\n${usage()}`);
@@ -69,7 +113,7 @@ export function main(argv: readonly string[], ctx: Context): number {
       ctx.io.out(`usage: ${command.usage}\n\n${command.summary}`);
       return Exit.ok;
     }
-    return command.run(parsed, ctx);
+    return await command.run(parsed, ctx);
   } catch (e) {
     if (e instanceof DelegateError) {
       for (const line of e.message.split("\n")) ctx.io.err(`delegate: ${line}`);
@@ -81,5 +125,6 @@ export function main(argv: readonly string[], ctx: Context): number {
 }
 
 if (import.meta.main) {
-  process.exit(main(process.argv.slice(2), { env: process.env, cwd: process.cwd(), io: processOutput }));
+  const ctx: Context = { env: process.env, cwd: process.cwd(), io: processOutput, readStdin: () => Bun.stdin.text() };
+  process.exit(await main(process.argv.slice(2), ctx));
 }

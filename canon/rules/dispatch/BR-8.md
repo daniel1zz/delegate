@@ -1,0 +1,19 @@
+---
+id: BR-8
+title: 派活前校验配置并选 profile：--profile，否则 default
+status: active
+---
+
+## 规则
+
+`delegate run` 启动 worker 之前，按 BR-3 找到配置，先做 BR-5 的 git 检查，再按 BR-4 校验整份配置；任一不通过就按对应规则的退出码结束，不启动 worker。然后选 profile：给了 `--profile <名>` 就用它，否则用配置的 `default`。没给 `--profile` 且配置没有 `default` → 退出码 3，stderr 说明要给 `--profile` 或设 `default`；给的名字不在 `profiles` 里 → 退出码 3，stderr 列出已有的 profile 名。
+
+## 例子
+
+- 配置 `default: "cheap"`，不带 `--profile` → 用 `cheap`
+- 同一配置，`--profile strong` → 用 `strong`
+- 配置没有 `default`，不带 `--profile` → 退出码 3，stderr 含 `--profile` 和 `default`
+- `--profile nope` → 退出码 3，stderr 含 `cheap` 和 `strong`
+- 项目里没有配置 → 退出码 3，`claude` 没有被调用
+- 配置没被 git 忽略 → 退出码 1，`claude` 没有被调用
+- 另一个没被选中的 profile 缺 `api_key` → 退出码 3（整份配置都要合格）

@@ -29,3 +29,5 @@ status: active
 - `delegate check` 在没有配置文件的项目里 → 退出码 3
 - `delegate check --project /不存在的目录` → 退出码 4
 - 配置已存在时 `delegate init` → 退出码 5
+- `delegate run` 派出的 worker 以 7 退出 → 退出码 7
+- 在 worker 里运行 `delegate run` → 退出码 1
