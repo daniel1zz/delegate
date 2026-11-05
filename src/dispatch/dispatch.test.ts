@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { existsSync, mkdirSync, realpathSync } from "node:fs";
 import { join } from "node:path";
-import { CONFIG_REL, MAIN, cli, configure, fakeClaude, goodConfig, repo, writeJson } from "../kernel/testkit.ts";
+import { CONFIG_REL, MAIN, cli, configure, fakeClaude, goodConfig, killQuietly, repo, writeJson } from "../kernel/testkit.ts";
 
 type Cfg = Record<string, any>;
 
@@ -240,13 +240,21 @@ describe("output and exit code", () => {
         stdout: "pipe",
         stderr: "pipe",
       });
-      for (let i = 0; i < 500 && !s.fake.called(); i++) await Bun.sleep(50); // reason: up to 25 s for two bun processes to start under parallel load, below the 30 s test timeout
-      const settings = s.fake.read().settingsPath!;
-      expect(existsSync(settings)).toBe(true);
-      proc.kill(sig);
-      expect(await proc.exited).toBe(code);
-      expect(s.fake.signalled()).toBe(sig);
-      expect(existsSync(settings)).toBe(false);
+      // reason: `delegate run` and its fake claude never exit on their own, so whatever throws below, both are killed (C-12);
+      // a SIGKILLed test runner skips this, and the fake's own 60 s deadline ends the pair
+      try {
+        for (let i = 0; i < 500 && !s.fake.called(); i++) await Bun.sleep(50); // reason: up to 25 s for two bun processes to start under parallel load, below the 30 s test timeout
+        const settings = s.fake.read().settingsPath!;
+        expect(existsSync(settings)).toBe(true);
+        proc.kill(sig);
+        expect(await proc.exited).toBe(code);
+        expect(s.fake.signalled()).toBe(sig);
+        expect(existsSync(settings)).toBe(false);
+      } finally {
+        const worker = s.fake.pid();
+        if (worker !== null) killQuietly(worker);
+        killQuietly(proc.pid);
+      }
     }
   }, 20_000);
 

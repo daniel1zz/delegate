@@ -120,9 +120,9 @@ export interface WorkerRecord {
  * A stand-in for the `claude` binary: records what it was started with into a JSON file,
  * prints FAKE_CLAUDE_STDOUT (default {"result":"ok"}) and exits with FAKE_CLAUDE_EXIT, or kills
  * itself with FAKE_CLAUDE_SIGNAL. With FAKE_CLAUDE_WAIT it waits until signalled and records the
- * signal's name (see signalled()). No model request is ever sent.
+ * signal's name (see signalled()) or for 60 s, whichever comes first. No model request is ever sent.
  */
-export function fakeClaude(): { path: string; read(): WorkerRecord; called(): boolean; signalled(): string | null } {
+export function fakeClaude(): { path: string; read(): WorkerRecord; called(): boolean; signalled(): string | null; pid(): number | null } {
   const dir = tmp("fake-claude-");
   const log = join(dir, "record.json");
   const bin = join(dir, "bin");
@@ -141,8 +141,11 @@ const record = {
   settingsMode: settingsPath ? (fs.statSync(settingsPath).mode & 0o777).toString(8) : null,
   stdin: fs.readFileSync(0, "utf8"),
 };
+fs.writeFileSync(${JSON.stringify(log)} + ".pid", String(process.pid));
 fs.writeFileSync(${JSON.stringify(log)}, JSON.stringify(record));
 if (process.env.FAKE_CLAUDE_WAIT) {
+  // reason: a test runner killed with SIGKILL cannot kill this process, so it ends itself (exit 99) after at most 60 s
+  setTimeout(() => process.exit(99), 60000);
   for (const [sig, n] of [["SIGINT", 2], ["SIGTERM", 15], ["SIGHUP", 1], ["SIGQUIT", 3]]) {
     process.on(sig, () => { fs.writeFileSync(${JSON.stringify(log)} + ".signal", sig); process.exit(128 + n); });
   }
@@ -160,5 +163,15 @@ process.exit(Number(process.env.FAKE_CLAUDE_EXIT ?? 0));
     read: () => JSON.parse(readFileSync(log, "utf8")) as WorkerRecord,
     called: () => existsSync(log),
     signalled: () => (existsSync(`${log}.signal`) ? readFileSync(`${log}.signal`, "utf8") : null),
+    pid: () => (existsSync(`${log}.pid`) ? Number(readFileSync(`${log}.pid`, "utf8")) : null),
   };
+}
+
+/** SIGKILL for a process a test started and must not leave behind; a process that is already gone is fine. */
+export function killQuietly(pid: number): void {
+  try {
+    process.kill(pid, "SIGKILL");
+  } catch {
+    // already gone
+  }
 }
