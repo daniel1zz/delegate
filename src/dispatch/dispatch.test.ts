@@ -158,6 +158,33 @@ describe("worker environment", () => {
   });
 });
 
+/** The system prompt the worker got, wherever --append-system-prompt sits. */
+const systemPrompt = (argv: string[]) => argv[argv.indexOf("--append-system-prompt") + 1]!;
+
+describe("worker guidance", () => {
+  it("BR-19: every worker is told to stop after the same failure twice and never to bypass a check", () => {
+    const s = setup();
+    s.go(["do x"]);
+    const prompt = systemPrompt(s.fake.read().argv);
+    expect(prompt).toContain("twice in a row");
+    expect(prompt).toContain("the command that failed");
+    expect(prompt).toContain("loosening a timeout");
+    expect(prompt).toContain("raising a retry count");
+    expect(prompt).toContain("skipping or disabling a check");
+    // reason: BR-19, without -r there is no session name to message, so the report goes in the final reply.
+    expect(prompt).not.toContain("SendMessage");
+  });
+
+  it("BR-19: with -r the failure is reported to the starting session by SendMessage", () => {
+    const s = setup();
+    s.go(["-r", "main", "do x"]);
+    const prompt = systemPrompt(s.fake.read().argv);
+    expect(prompt).toContain('SendMessage (to: "main")');
+    expect(prompt).toContain("twice in a row");
+    expect(prompt).toContain("do not SendMessage the final result");
+  });
+});
+
 describe("worker command line", () => {
   it("BR-10: the default command line, with a fresh session id and the prompt after --", () => {
     const s = setup();
@@ -168,7 +195,10 @@ describe("worker command line", () => {
     const rest = argsAfterSettings(argv);
     expect(rest[0]).toBe("--session-id");
     expect(rest[1]).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
-    expect(rest.slice(2)).toEqual(["--", "do x"]);
+    // reason: BR-10, the system prompt is always there; without -r it names no session to message.
+    expect(rest[2]).toBe("--append-system-prompt");
+    expect(rest[3]).not.toContain("SendMessage");
+    expect(rest.slice(4)).toEqual(["--", "do x"]);
     expect(stdin).toBe("");
   });
 
@@ -190,6 +220,7 @@ describe("worker command line", () => {
     expect(rest[6]).toBe("--append-system-prompt");
     expect(rest[7]).toContain('"main"');
     expect(rest[7]).toContain("SendMessage");
+    expect(rest.filter((a) => a === "--append-system-prompt")).toHaveLength(1);
     expect(rest.slice(8)).toEqual(["--max-turns", "3", "--", "do x"]);
   });
 

@@ -87,12 +87,25 @@ export function permissionMode(cfg: Config, p: Profile): string {
   return p.permission_mode ?? cfg.permission_mode ?? "bypassPermissions";
 }
 
-export function reportToPrompt(session: string): string {
+/** The worker's system prompt (BR-10, BR-19): how its result comes back and what to do on a repeated failure. */
+export function workerPrompt(session: string | undefined): string {
+  const who =
+    session === undefined
+      ? `You are a delegated worker.`
+      : `You are a delegated worker started by the Claude session named "${session}". ` +
+        `If you are blocked or need a decision, send it to that session with SendMessage (to: "${session}") ` +
+        `and keep working on whatever does not depend on the answer. Your final reply is returned to that ` +
+        `session automatically: do not SendMessage the final result.`;
+  // reason: BR-19, without -r there is no session name to message, so the report goes in the final reply.
+  const report =
+    session === undefined
+      ? `stop retrying and report it in your final reply`
+      : `stop retrying and send it to the session that started you with SendMessage (to: "${session}")`;
   return (
-    `You are a delegated worker started by the Claude session named "${session}". ` +
-    `If you are blocked or need a decision, send it to that session with SendMessage (to: "${session}") ` +
-    `and keep working on whatever does not depend on the answer. Your final reply is returned to that ` +
-    `session automatically: do not SendMessage the final result.`
+    `${who} When the same failure (the same test, the same landing refusal reason, the same timeout or error) ` +
+    `happens twice in a row, ${report}: the command that failed, the main points of both outputs, what you ` +
+    `think the cause is, and what you plan to do next. Never work around it by loosening a timeout, raising ` +
+    `a retry count, or skipping or disabling a check.`
   );
 }
 
@@ -108,7 +121,8 @@ export function workerArgs(
   args.push(...(session.resumed ? ["--resume", session.id] : ["--session-id", session.id]));
   if (req.name !== undefined) args.push("-n", req.name);
   if (req.worktree !== undefined) args.push("-w", req.worktree);
-  if (req.reportTo !== undefined) args.push("--append-system-prompt", reportToPrompt(req.reportTo));
+  // reason: BR-10, the failure guidance applies to every worker; -r only adds who to message.
+  args.push("--append-system-prompt", workerPrompt(req.reportTo));
   args.push(...(p.extra_args ?? []));
   // reason: BR-10, a prompt starting with "-" must not be read as a claude option.
   args.push("--", req.prompt);
