@@ -40,6 +40,10 @@ describe("exit codes", () => {
     const nested = cli(["run", "do x"], { cwd: ok.root, home: ok.home, env: { PATH: fake.path, CLAUDE_DELEGATE_CHILD: "1" } });
     expect(nested.code).toBe(1);
     expect(nested.stderr.startsWith("delegate: ")).toBe(true);
+
+    // reason: BR-1, as-owner returns the command's own exit code and uses 2 for its own usage error.
+    expect(cli(["as-owner", "--", "sh", "-c", "exit 7"], { cwd: ok.root, home: ok.home }).code).toBe(7);
+    expect(cli(["as-owner", "--"], { cwd: ok.root, home: ok.home }).code).toBe(2);
   });
 });
 
@@ -64,6 +68,9 @@ describe("usage errors", () => {
       [["run", "--profile"], "--profile"],
       [["hook"], "hook"],
       [["hook", "nope"], "nope"],
+      [["as-owner"], "as-owner"],
+      [["as-owner", "--"], "as-owner"],
+      [["as-owner", "echo", "ok"], "as-owner"],
     ];
     for (const [args, named] of cases) {
       const r = run(...args);
@@ -84,6 +91,7 @@ describe("usage errors", () => {
     expect(top.stdout).toContain("check");
     expect(top.stdout).toContain("run");
     expect(top.stdout).toContain("hook");
+    expect(top.stdout).toContain("as-owner");
 
     const fresh = repo();
     const sub = cli(["init", "--help"], { cwd: fresh.root, home: fresh.home });

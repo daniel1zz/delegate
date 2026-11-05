@@ -51,12 +51,26 @@ export function providerEnv(p: Profile): Record<string, string> {
   return env;
 }
 
-/** The worker process's whole environment (BR-9). */
+/** Where the worker records the owner's original environment (BR-9, BR-17). */
+export const OWNER_ENV = "CLAUDE_DELEGATE_OWNER_ENV";
+
+/** The worker process's whole environment (BR-9), plus the record `delegate as-owner` restores (BR-17). */
 export function workerEnv(parent: Env, provider: Record<string, string>, profileName: string): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(parent)) if (v !== undefined) env[k] = v;
   for (const k of INHERITED_CREDENTIALS) delete env[k];
-  return { ...env, ...provider, CLAUDE_DELEGATE_CHILD: "1", CLAUDE_DELEGATE_PROFILE: profileName };
+  // reason: BR-17, every variable this function sets or deletes is recorded with its parent value,
+  // absent meaning null, so as-owner can undo exactly these changes and nothing else.
+  const changed = [...new Set<string>([...INHERITED_CREDENTIALS, ...Object.keys(provider), "CLAUDE_DELEGATE_CHILD", "CLAUDE_DELEGATE_PROFILE"])].sort();
+  const owner: Record<string, string | null> = {};
+  for (const k of changed) owner[k] = parent[k] === undefined ? null : parent[k];
+  return {
+    ...env,
+    ...provider,
+    CLAUDE_DELEGATE_CHILD: "1",
+    CLAUDE_DELEGATE_PROFILE: profileName,
+    [OWNER_ENV]: JSON.stringify(owner),
+  };
 }
 
 export interface RunRequest {

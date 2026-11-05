@@ -7,7 +7,7 @@ shared:
   - src/kernel
 tests:
   - "src/**/*.test.ts"
-test_command: "bun test {file}"
+test_command: "bun test {file} --reporter=junit --reporter-outfile={report}"
 typecheck_command: "bunx tsc --noEmit -p tsconfig.json"
 setup: "bun install"
 

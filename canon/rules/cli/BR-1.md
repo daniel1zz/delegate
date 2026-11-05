@@ -17,7 +17,7 @@ status: active
 | 4 | 环境错误：找不到 `claude` 或 `git` 命令、指定的目录不存在 |
 | 5 | 冲突：要生成的文件已经存在 |
 | 70 | delegate 自己的 bug：没有预料到的异常，stderr 是 `delegate: internal error:` 和调用栈 |
-| 其他 | 派出去的 worker（`claude -p`）自己的退出码，原样返回 |
+| 其他 | 派出去的 worker（`claude -p`）或 `as-owner` 执行的命令自己的退出码，原样返回 |
 
 除 0 以外的每种结果，stderr 都有一行以 `delegate: ` 开头的说明。
 
@@ -30,4 +30,6 @@ status: active
 - `delegate check --project /不存在的目录` → 退出码 4
 - 配置已存在时 `delegate init` → 退出码 5
 - `delegate run` 派出的 worker 以 7 退出 → 退出码 7
+- `delegate as-owner -- sh -c 'exit 7'` → 退出码 7
+- `delegate as-owner --` → 退出码 2
 - 在 worker 里运行 `delegate run` → 退出码 1

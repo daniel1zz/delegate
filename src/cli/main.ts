@@ -2,6 +2,7 @@
 import { check } from "../config/check.ts";
 import { init } from "../config/init.ts";
 import { projectRoot } from "../config/locate.ts";
+import { asOwner } from "../dispatch/as-owner.ts";
 import { refuseNested, run } from "../dispatch/run.ts";
 import { install } from "../install/install.ts";
 import { HOOK_EVENTS, type HookEvent, hook } from "../routing/hook.ts";
@@ -84,6 +85,19 @@ const commands: Record<string, Command> = {
         ctx,
       );
     },
+  },
+  "as-owner": {
+    summary: "run a command in the owner's original environment instead of the worker's",
+    usage: [
+      "delegate as-owner -- <command> [args...]",
+      "",
+      "Inside a worker, restores the environment the owner started delegate from, so a command",
+      "that must use the owner's own model and login (for example canon's review command) runs",
+      "as it would outside. Outside a worker it runs the command as is.",
+    ].join("\n"),
+    // reason: BR-18, everything after -- is the command line, unchanged, so options are not parsed.
+    spec: { options: [], positionals: "*", restAfterTerminator: true },
+    run: (p, ctx) => asOwner(p.positionals, ctx),
   },
   install: {
     summary: "install this program and the delegate skill into ~/.claude (hooks are registered per project by init)",

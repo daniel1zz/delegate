@@ -9,10 +9,12 @@ export interface OptionSpec {
 
 export interface CommandSpec {
   options: readonly OptionSpec[];
-  /** How many positional arguments the subcommand takes: exactly this many. */
-  positionals: number;
+  /** How many positional arguments the subcommand takes: exactly this many, or "*" for any number. */
+  positionals: number | "*";
   /** Added to the "wrong number of arguments" error, e.g. "quote the prompt". */
   positionalHint?: string;
+  /** Every argument belongs after a required `--`, which is not interpreted (BR-18). */
+  restAfterTerminator?: boolean;
 }
 
 export interface Parsed {
@@ -30,6 +32,11 @@ export function parseArgs(command: string, spec: CommandSpec, argv: readonly str
     const arg = argv[i]!;
     if (!onlyPositionals && arg === "--") {
       onlyPositionals = true;
+      // reason: BR-18, everything after -- is the command line as given, options included.
+      if (spec.restAfterTerminator) {
+        parsed.positionals.push(...argv.slice(i + 1));
+        break;
+      }
       continue;
     }
     if (!onlyPositionals && (arg === "-h" || arg === "--help")) {
@@ -52,7 +59,13 @@ export function parseArgs(command: string, spec: CommandSpec, argv: readonly str
     }
     parsed.positionals.push(arg);
   }
-  if (!parsed.help && parsed.positionals.length !== spec.positionals) {
+  if (!parsed.help && spec.restAfterTerminator && !onlyPositionals) {
+    fail(Exit.usage, `${command}: expected -- before the command`);
+  }
+  if (!parsed.help && spec.restAfterTerminator && parsed.positionals.length === 0) {
+    fail(Exit.usage, `${command}: no command after --`);
+  }
+  if (!parsed.help && spec.positionals !== "*" && parsed.positionals.length !== spec.positionals) {
     fail(
       Exit.usage,
       spec.positionals === 0

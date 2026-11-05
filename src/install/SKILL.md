@@ -65,6 +65,30 @@ Options of `delegate run`: `-p/--profile`, `-n/--name`, `-C/--cwd`, `-w/--worktr
   `permission_mode` in the config to match it, or messaging will not work.
 - After it exits: continue with `delegate run -p <same profile> --resume <session_id> "<follow-up>"`.
 
+## Running a command as the owner
+
+Inside a worker, every `claude` you start inherits the profile's provider environment: the
+`sonnet`/`opus`/`haiku` aliases point at the third-party provider, not at the owner's models.
+A command that must use the owner's own model and login — canon's rule-review command
+(`claude -p --model sonnet ...`) is the usual case — must go through:
+
+```bash
+delegate as-owner -- claude -p --model sonnet ...
+```
+
+`as-owner` restores the environment the owner started `delegate` from (every variable the
+worker changed, and removes the ones the owner did not have), drops the worker markers, then
+runs the command with the same stdin, stdout, stderr and exit code. Outside a worker it runs
+the command as is, so one line works both places. Use it in project configurations that run
+such commands, for example canon's `review:` in `canon/config.yaml`:
+
+```yaml
+review: "delegate as-owner -- claude -p --model sonnet --output-format text"
+```
+
+If the worker's environment record cannot be parsed, `as-owner` exits 4 with an explanation
+and does not run the command; there is no silent fallback to the provider environment.
+
 ## Reading the result
 
 stdout is Claude Code's JSON result: `.result` (final reply), `.is_error`,
@@ -74,7 +98,7 @@ stdout is Claude Code's JSON result: `.result` (final reply), `.is_error`,
 
 Exit codes: 0 ok · 1 refused (nested, config not gitignored or tracked) · 2 usage ·
 3 config/profile missing or incomplete · 4 environment · 5 already exists ·
-70 delegate bug · other = the worker's own exit code.
+70 delegate bug · other = the worker's or the `as-owner` command's own exit code.
 
 ## Config: `<project>/.claude/delegate.local.json`
 
@@ -128,7 +152,9 @@ worktrees do not have the file; `delegate` reads it from the main checkout.
   switches (`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`,
   `ANTHROPIC_BASE_URL`, `CLAUDE_CODE_USE_BEDROCK/VERTEX/FOUNDRY`), sets the profile's
   env, and also passes it through a temporary `--settings` file (mode 600, removed when
-  the worker ends) so a project's `settings.json` env cannot override the endpoint.
+  the worker ends) so a project's `settings.json` env cannot override the endpoint. It
+  records the parent's original values of every variable it changed in
+  `CLAUDE_DELEGATE_OWNER_ENV`, which `delegate as-owner` uses to undo exactly those changes.
 - `delegate hook session-start` / `delegate hook pre-agent`, registered in
   each project's `.claude/settings.local.json` by `delegate init` (linked worktrees use the
   main checkout's copy): the first tells the session whether
