@@ -127,6 +127,7 @@ describe("session-start", () => {
     const r = hook("session-start", p.root, p.home);
     expect(r.stdout).toContain("- sub (subscription): hard design work");
     expect(r.stdout).toContain("-p <name>");
+    expect(r.stdout).toContain("if no description fits, use the default");
     const withModel = project(mutated((c) => (c["profiles"].sub = { subscription: true, model: "opus", description: "hard design work" })));
     expect(hook("session-start", withModel.root, withModel.home).stdout).toContain("- sub (subscription, model opus): hard design work");
   });

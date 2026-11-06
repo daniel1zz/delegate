@@ -82,7 +82,7 @@ function sessionText(s: State): string | null {
         "Load the delegate skill before dispatching work. Profiles:\n" +
         s.profiles.map(profileLine).join("\n") +
         `\ndefault: ${s.default ?? "none"}. For each task pick the profile whose description fits it and pass it as -p <name> to delegate run; ` +
-        `without -p the default is used. Check the config with: ${CHECK_CMD}`
+        `if no description fits, use the default (no -p needed). Check the config with: ${CHECK_CMD}`
       );
     case "broken":
       return `delegate: this project's config has problems, and the Agent tool stays blocked until they are fixed:\n${s.problems}\nCheck with: ${CHECK_CMD}`;
