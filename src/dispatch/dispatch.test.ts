@@ -269,6 +269,13 @@ describe("worker command line", () => {
     expect(stdin).toBe("");
   });
 
+  it("BR-10: --model is passed only when the profile has a model", () => {
+    const s = setup(mutated((c) => (c["profiles"].sub = { subscription: true })));
+    s.go(["-p", "sub", "do x"]);
+    const argv = s.fake.read().argv;
+    expect(argv.slice(0, 6)).toEqual(["-p", "--output-format", "json", "--permission-mode", "bypassPermissions", "--settings"]);
+  });
+
   it("BR-10: the profile's permission mode beats the top-level one", () => {
     const top = setup(mutated((c) => (c["permission_mode"] = "acceptEdits")));
     top.go(["do x"]);
