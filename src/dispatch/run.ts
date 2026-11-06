@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { loadProjectConfig } from "../config/check.ts";
 import { Exit, fail } from "../kernel/errors.ts";
 import type { Output } from "../kernel/io.ts";
-import { type Env, type RunRequest, chooseProfile, permissionMode, providerEnv, workerArgs, workerEnv } from "./worker.ts";
+import { type Env, type RunRequest, chooseProfile, permissionMode, providerEnv, strippedVariables, workerArgs, workerEnv } from "./worker.ts";
 
 /** Refuses to run inside a worker (BR-7); checked before anything else is read. */
 export function refuseNested(env: Env): void {
@@ -39,10 +39,10 @@ export async function run(root: string, req: RunRequest, ctx: { env: Env; cwd: s
     const settings = join(dir, "settings.json");
     writeFileSync(settings, JSON.stringify({ env: provider }), { mode: 0o600 });
 
-    ctx.io.err(`delegate: profile=${name} model=${profile.model} mode=${mode} session=${session.id}`);
+    ctx.io.err(`delegate: profile=${name} model=${profile.model ?? "default"} mode=${mode} session=${session.id}`);
     const child = Bun.spawn([claude, ...workerArgs(req, profile, mode, settings, session)], {
       cwd: workDir,
-      env: workerEnv(ctx.env, provider, name),
+      env: workerEnv(ctx.env, provider, name, strippedVariables(profile)),
       stdin: "ignore",
       stdout: "inherit",
       stderr: "inherit",

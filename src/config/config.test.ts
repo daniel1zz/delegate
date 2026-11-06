@@ -117,6 +117,43 @@ describe("delegate check", () => {
     }
   });
 
+  it("BR-4: a subscription profile shows as such, descriptions are listed, and provider fields are refused there", () => {
+    const { root, home } = repo();
+    const cfg = structuredClone(goodConfig) as Record<string, any>;
+    cfg["profiles"].sub = { subscription: true, description: "hard design work" };
+    cfg["profiles"].cheap.description = "routine coding";
+    configure(root, home, cfg);
+    const r = cli(["check"], { cwd: root, home });
+    expect(r.code).toBe(0);
+    expect(r.stdout).toBe(
+      "* cheap\tmodel=small-model\tbase_url=http://127.0.0.1:1/cheap\tdescription=routine coding\n" +
+        "  strong\tmodel=big-model\tbase_url=http://127.0.0.1:1/strong\n" +
+        "  sub\tmodel=default\tsubscription\tdescription=hard design work\n",
+    );
+
+    const cases: [(p: Record<string, any>) => void, number, string][] = [
+      [(p) => (p["base_url"] = "http://x"), 3, `profile "sub": "base_url"`],
+      [(p) => (p["api_key"] = "k"), 3, `profile "sub": "api_key"`],
+      [(p) => (p["auth_header"] = "bearer"), 3, `profile "sub": "auth_header"`],
+      [(p) => (p["subscription"] = "yes"), 3, `"subscription"`],
+      [(p) => (p["description"] = ""), 3, `"description"`],
+      [(p) => (p["description"] = "two\nlines"), 3, `"description"`],
+      [(p) => (p["model"] = ""), 3, `profile "sub": "model"`],
+      [(p) => (p["model"] = "opus"), 0, ""],
+      // reason: BR-4, subscription false is a third-party profile, so its provider fields are required again.
+      [(p) => (p["subscription"] = false), 3, `profile "sub": "base_url"`],
+    ];
+    for (const [mutate, code, named] of cases) {
+      const t = repo();
+      const c = structuredClone(goodConfig) as Record<string, any>;
+      c["profiles"].sub = { subscription: true };
+      mutate(c["profiles"].sub);
+      configure(t.root, t.home, c);
+      const out = cli(["check"], { cwd: t.root, home: t.home });
+      expect({ code: out.code, named: out.stderr.includes(named) }).toEqual({ code, named: true });
+    }
+  });
+
   it("BR-4: a file that is not JSON, or not an object, exits 3", () => {
     for (const content of ["{oops", "[]"]) {
       const { root, home } = repo();

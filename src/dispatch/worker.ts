@@ -1,5 +1,5 @@
 // Pure parts of `delegate run`: which profile, which environment, which command line.
-import type { Config, Profile } from "../config/validate.ts";
+import { type Config, type Profile, isSubscription } from "../config/validate.ts";
 import { Exit, fail } from "../kernel/errors.ts";
 
 export type Env = Record<string, string | undefined>;
@@ -31,9 +31,31 @@ export const INHERITED_CREDENTIALS = [
   "CLAUDE_CODE_USE_FOUNDRY",
 ] as const;
 
-/** The provider variables (BR-9): also written into the --settings file. */
+// reason: BR-20 / D-2, a subscription worker keeps the owner's OAuth login and drops only what
+// would send it to a third party or another cloud.
+const SUBSCRIPTION_STRIPPED = INHERITED_CREDENTIALS.filter((k) => k !== "CLAUDE_CODE_OAUTH_TOKEN");
+
+/** The inherited variables the worker must not see (BR-9, BR-20). */
+export function strippedVariables(p: Profile): readonly string[] {
+  return isSubscription(p) ? SUBSCRIPTION_STRIPPED : INHERITED_CREDENTIALS;
+}
+
+/** The provider variables (BR-9, BR-20): also written into the --settings file. */
 export function providerEnv(p: Profile): Record<string, string> {
   const m = p.models ?? {};
+  if (isSubscription(p)) {
+    // reason: BR-20, unset aliases keep the subscription's own defaults instead of all becoming one model.
+    const env: Record<string, string> = {};
+    if (p.model !== undefined) env["ANTHROPIC_MODEL"] = p.model;
+    if (m.opus !== undefined) env["ANTHROPIC_DEFAULT_OPUS_MODEL"] = m.opus;
+    if (m.sonnet !== undefined) env["ANTHROPIC_DEFAULT_SONNET_MODEL"] = m.sonnet;
+    if (m.haiku !== undefined) {
+      env["ANTHROPIC_DEFAULT_HAIKU_MODEL"] = m.haiku;
+      env["ANTHROPIC_SMALL_FAST_MODEL"] = m.haiku;
+    }
+    if (m.subagent !== undefined) env["CLAUDE_CODE_SUBAGENT_MODEL"] = m.subagent;
+    return withCommon(env, p);
+  }
   // reason: BR-9, every model alias Claude Code may use internally (opus/sonnet/haiku,
   // subagents, background tasks) must name a model this provider serves.
   const env: Record<string, string> = {
@@ -46,6 +68,10 @@ export function providerEnv(p: Profile): Record<string, string> {
     ANTHROPIC_SMALL_FAST_MODEL: m.haiku ?? p.model,
     CLAUDE_CODE_SUBAGENT_MODEL: m.subagent ?? p.model,
   };
+  return withCommon(env, p);
+}
+
+function withCommon(env: Record<string, string>, p: Profile): Record<string, string> {
   if (p.timeout_ms !== undefined) env["API_TIMEOUT_MS"] = String(p.timeout_ms);
   for (const [k, v] of Object.entries(p.env ?? {})) env[k] = String(v);
   return env;
@@ -55,13 +81,18 @@ export function providerEnv(p: Profile): Record<string, string> {
 export const OWNER_ENV = "CLAUDE_DELEGATE_OWNER_ENV";
 
 /** The worker process's whole environment (BR-9), plus the record `delegate as-owner` restores (BR-17). */
-export function workerEnv(parent: Env, provider: Record<string, string>, profileName: string): Record<string, string> {
+export function workerEnv(
+  parent: Env,
+  provider: Record<string, string>,
+  profileName: string,
+  stripped: readonly string[],
+): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(parent)) if (v !== undefined) env[k] = v;
-  for (const k of INHERITED_CREDENTIALS) delete env[k];
+  for (const k of stripped) delete env[k];
   // reason: BR-17, every variable this function sets or deletes is recorded with its parent value,
   // absent meaning null, so as-owner can undo exactly these changes and nothing else.
-  const changed = [...new Set<string>([...INHERITED_CREDENTIALS, ...Object.keys(provider), "CLAUDE_DELEGATE_CHILD", "CLAUDE_DELEGATE_PROFILE"])].sort();
+  const changed = [...new Set<string>([...stripped, ...Object.keys(provider), "CLAUDE_DELEGATE_CHILD", "CLAUDE_DELEGATE_PROFILE"])].sort();
   const owner: Record<string, string | null> = {};
   for (const k of changed) owner[k] = parent[k] === undefined ? null : parent[k];
   return {
@@ -117,7 +148,10 @@ export function workerArgs(
   settingsFile: string,
   session: { id: string; resumed: boolean },
 ): string[] {
-  const args = ["-p", "--output-format", "json", "--permission-mode", mode, "--model", p.model, "--settings", settingsFile];
+  const args = ["-p", "--output-format", "json", "--permission-mode", mode];
+  // reason: BR-20, a subscription profile without a model runs on the subscription's default model.
+  if (p.model !== undefined) args.push("--model", p.model);
+  args.push("--settings", settingsFile);
   args.push(...(session.resumed ? ["--resume", session.id] : ["--session-id", session.id]));
   if (req.name !== undefined) args.push("-n", req.name);
   if (req.worktree !== undefined) args.push("-w", req.worktree);

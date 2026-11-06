@@ -4,17 +4,33 @@ import { Exit, fail } from "../kernel/errors.ts";
 export type ModelAlias = "opus" | "sonnet" | "haiku" | "subagent";
 export const MODEL_ALIASES: readonly ModelAlias[] = ["opus", "sonnet", "haiku", "subagent"];
 
-export interface Profile {
-  base_url: string;
-  api_key: string;
-  model: string;
-  auth_header?: "bearer" | "x-api-key";
+interface ProfileCommon {
+  description?: string;
   models?: Partial<Record<ModelAlias, string>>;
   timeout_ms?: number;
   permission_mode?: string;
   env?: Record<string, string | number>;
   extra_args?: string[];
 }
+
+/** A profile on a third-party Anthropic-compatible provider (BR-4, BR-9). */
+export interface ProviderProfile extends ProfileCommon {
+  subscription?: false;
+  base_url: string;
+  api_key: string;
+  model: string;
+  auth_header?: "bearer" | "x-api-key";
+}
+
+/** A profile on the owner's own Claude subscription (D-2, BR-20). */
+export interface SubscriptionProfile extends ProfileCommon {
+  subscription: true;
+  model?: string;
+}
+
+export type Profile = ProviderProfile | SubscriptionProfile;
+
+export const isSubscription = (p: Profile): p is SubscriptionProfile => p.subscription === true;
 
 export interface Config {
   profiles: Record<string, Profile>;
@@ -31,10 +47,24 @@ function profileProblems(name: string, p: unknown): string[] {
   const at = `profile "${name}"`;
   if (!isObject(p)) return [`${at} is not an object`];
   const out: string[] = [];
-  for (const field of ["base_url", "api_key", "model"]) {
-    if (!isNonEmptyString(p[field])) out.push(`${at}: "${field}" is missing or not a non-empty string`);
+  const sub = p["subscription"];
+  if (sub !== undefined && typeof sub !== "boolean") out.push(`${at}: "subscription" must be true or false`);
+  const d = p["description"];
+  if (d !== undefined && !(isNonEmptyString(d) && !/[\r\n]/.test(d))) {
+    out.push(`${at}: "description" must be a non-empty string on one line`);
   }
-  if (p["auth_header"] !== undefined && p["auth_header"] !== "bearer" && p["auth_header"] !== "x-api-key") {
+  if (sub === true) {
+    // reason: D-2, a subscription profile uses the owner's login; a provider address or key there is a mistake.
+    for (const field of ["base_url", "api_key", "auth_header"]) {
+      if (p[field] !== undefined) out.push(`${at}: "${field}" is not allowed in a subscription profile`);
+    }
+    if (p["model"] !== undefined && !isNonEmptyString(p["model"])) out.push(`${at}: "model" must be a non-empty string`);
+  } else {
+    for (const field of ["base_url", "api_key", "model"]) {
+      if (!isNonEmptyString(p[field])) out.push(`${at}: "${field}" is missing or not a non-empty string`);
+    }
+  }
+  if (sub !== true && p["auth_header"] !== undefined && p["auth_header"] !== "bearer" && p["auth_header"] !== "x-api-key") {
     out.push(`${at}: "auth_header" must be "bearer" or "x-api-key"`);
   }
   const models = p["models"];

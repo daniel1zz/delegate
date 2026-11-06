@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { loadProjectConfig } from "../config/check.ts";
 import { configPath, projectRoot } from "../config/locate.ts";
+import { type Profile, isSubscription } from "../config/validate.ts";
 import { DelegateError } from "../kernel/errors.ts";
 import type { Output } from "../kernel/io.ts";
 
@@ -16,7 +17,7 @@ type Env = Record<string, string | undefined>;
 type State =
   | { kind: "worker"; profile: string }
   | { kind: "off" }
-  | { kind: "routed"; profiles: string[]; default: string | undefined }
+  | { kind: "routed"; profiles: [string, Profile][]; default: string | undefined }
   | { kind: "broken"; problems: string };
 
 /** BR-12 rule 3: only a boolean false in a JSON object turns routing off. */
@@ -36,7 +37,7 @@ function state(env: Env, cwd: string): State {
   if (!existsSync(path) || routingDisabled(path)) return { kind: "off" };
   try {
     const { config } = loadProjectConfig(root);
-    return { kind: "routed", profiles: Object.keys(config.profiles).sort(), default: config.default };
+    return { kind: "routed", profiles: Object.entries(config.profiles).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)), default: config.default };
   } catch (e) {
     if (e instanceof DelegateError) return { kind: "broken", problems: e.message };
     throw e;
@@ -62,6 +63,12 @@ function denyReason(s: State): string | null {
   }
 }
 
+/** One line per profile for the main agent to choose from (BR-13). */
+function profileLine([name, p]: [string, Profile]): string {
+  const source = isSubscription(p) ? (p.model === undefined ? "subscription" : `subscription, model ${p.model}`) : `model ${p.model}`;
+  return `- ${name} (${source})${p.description === undefined ? "" : `: ${p.description}`}`;
+}
+
 function sessionText(s: State): string | null {
   switch (s.kind) {
     case "off":
@@ -70,9 +77,12 @@ function sessionText(s: State): string | null {
       return `You are a delegated worker (delegate, profile ${s.profile}) started by another Claude session. Do the task yourself: the Agent tool and further delegation are refused in this session.`;
     case "routed":
       return (
-        "This project routes subagent work through the delegate skill (headless claude -p workers on a third-party provider; " +
-        "config .claude/delegate.local.json): the Agent tool is blocked. Load the delegate skill before dispatching work. " +
-        `Profiles: ${s.profiles.join(", ")}; default: ${s.default ?? "none"}. Check the config with: ${CHECK_CMD}`
+        "This project routes subagent work through the delegate skill (headless claude -p workers on the source each profile names: " +
+        "a third-party provider or the owner's own subscription; config .claude/delegate.local.json): the Agent tool is blocked. " +
+        "Load the delegate skill before dispatching work. Profiles:\n" +
+        s.profiles.map(profileLine).join("\n") +
+        `\ndefault: ${s.default ?? "none"}. For each task pick the profile whose description fits it and pass it as -p <name> to delegate run; ` +
+        `without -p the default is used. Check the config with: ${CHECK_CMD}`
       );
     case "broken":
       return `delegate: this project's config has problems, and the Agent tool stays blocked until they are fixed:\n${s.problems}\nCheck with: ${CHECK_CMD}`;

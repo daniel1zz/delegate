@@ -6,7 +6,7 @@ status: active
 
 ## 规则
 
-`delegate run` 启动 worker 时，worker 进程的环境变量：
+所选 profile 是第三方 profile（没有 `subscription: true`，subscription profile 见 BR-20）时，`delegate run` 启动 worker，worker 进程的环境变量：
 
 - 先删掉继承的 `ANTHROPIC_API_KEY`、`ANTHROPIC_AUTH_TOKEN`、`CLAUDE_CODE_OAUTH_TOKEN`、`ANTHROPIC_BASE_URL`、`CLAUDE_CODE_USE_BEDROCK`、`CLAUDE_CODE_USE_VERTEX`、`CLAUDE_CODE_USE_FOUNDRY`；
 - 再设置下面这组「provider 变量」（`<p>` 是所选 profile）：`ANTHROPIC_BASE_URL` = `<p>.base_url`；`<p>.auth_header` 是 `"x-api-key"` 时 `ANTHROPIC_API_KEY` = `<p>.api_key`，否则（没写或 `"bearer"`）`ANTHROPIC_AUTH_TOKEN` = `<p>.api_key`，两者只设一个；`ANTHROPIC_MODEL` = `<p>.model`；`ANTHROPIC_DEFAULT_OPUS_MODEL`、`ANTHROPIC_DEFAULT_SONNET_MODEL`、`ANTHROPIC_DEFAULT_HAIKU_MODEL`、`CLAUDE_CODE_SUBAGENT_MODEL` 分别取 `<p>.models` 的 `opus`、`sonnet`、`haiku`、`subagent`，没写的取 `<p>.model`；`ANTHROPIC_SMALL_FAST_MODEL` 与 `ANTHROPIC_DEFAULT_HAIKU_MODEL` 相同；写了 `<p>.timeout_ms` 时 `API_TIMEOUT_MS` = 它的十进制字符串；最后 `<p>.env` 的每一项（数字转成十进制字符串），同名时覆盖前面的值；

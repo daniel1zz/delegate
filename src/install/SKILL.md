@@ -1,14 +1,15 @@
 ---
 name: delegate
-description: Run subagent work as headless `claude -p` worker sessions on a third-party Anthropic-compatible provider (another API, another model) while the main session stays on the subscription. Use whenever the project has .claude/delegate.local.json (the session-start hook says so and the Agent tool is then blocked), or when the user asks to set up, configure or debug delegation, worker profiles, or a third-party provider for subagents.
+description: Run subagent work as headless `claude -p` worker sessions, each on the profile you pick by its description - a third-party Anthropic-compatible provider (another API, another model) or the owner's own subscription - while the main session stays on the subscription. Use whenever the project has .claude/delegate.local.json (the session-start hook says so and the Agent tool is then blocked), or when the user asks to set up, configure or debug delegation, worker profiles, or a third-party provider for subagents.
 ---
 
 # delegate
 
 Main session: subscription, normal login. Workers: `claude -p` processes started by
-`~/.claude/skills/delegate/bin/delegate run`, each pointed at a provider profile from the
+`~/.claude/skills/delegate/bin/delegate run`, each pointed at a profile from the
 project's `.claude/delegate.local.json`. Workers are full Claude Code sessions (tools,
-skills, project CLAUDE.md), billed to the provider, not to the subscription.
+skills, project CLAUDE.md). A third-party profile is billed to its provider; a
+`"subscription": true` profile runs on the owner's own subscription login.
 
 Below, `delegate` means `~/.claude/skills/delegate/bin/delegate`.
 
@@ -36,11 +37,15 @@ Below, `delegate` means `~/.claude/skills/delegate/bin/delegate`.
 
 ## Dispatching a worker
 
-1. Get your own session name: `ListAgents` prints "This session is <name>".
-2. Pick where it works. In a canon project: create the worktree the canon way
+1. Pick the profile: the session-start note lists each profile with its description
+   (also `delegate check`). Choose the one whose description fits the task and pass it as
+   `-p <profile>`; without `-p` the default is used. If no description fits, use the
+   default and say which profile you used.
+2. Get your own session name: `ListAgents` prints "This session is <name>".
+3. Pick where it works. In a canon project: create the worktree the canon way
    (`canon work start ...`) and pass `-C <worktree>`. Elsewhere: `-w <name>` makes
    claude create `.claude/worktrees/<name>`; a read-only task can run in place.
-3. Run it with Bash `run_in_background: true` (you are notified when it ends; run
+4. Run it with Bash `run_in_background: true` (you are notified when it ends; run
    several at once for parallel work):
 
    ```bash
@@ -50,7 +55,7 @@ Below, `delegate` means `~/.claude/skills/delegate/bin/delegate`.
    ```
 
    Long briefs: write them to a file and pass `- < brief.md`.
-4. The brief is the worker's only context, the same as for an Agent-tool subagent.
+5. The brief is the worker's only context, the same as for an Agent-tool subagent.
 
 Options of `delegate run`: `-p/--profile`, `-n/--name`, `-C/--cwd`, `-w/--worktree`,
 `-r/--report-to` (your session name; not claude's resume flag), `--resume <session id>`,
@@ -112,6 +117,7 @@ worktrees do not have the file; `delegate` reads it from the main checkout.
   "route_agent_tool": true,
   "profiles": {
     "cheap": {
+      "description": "routine coding, tests, mechanical edits",
       "base_url": "https://api.example.com/anthropic",
       "api_key": "sk-...",
       "model": "provider-model-name"
@@ -126,6 +132,11 @@ worktrees do not have the file; `delegate` reads it from the main checkout.
       "permission_mode": "acceptEdits",
       "env": { "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1" },
       "extra_args": ["--max-turns", "40"]
+    },
+    "sub": {
+      "subscription": true,
+      "description": "hard design, tricky debugging, reviews that need the strongest model",
+      "model": "opus"
     }
   }
 }
@@ -136,11 +147,13 @@ worktrees do not have the file; `delegate` reads it from the main checkout.
 | `default` | for runs without `-p` | profile used when none is named |
 | `permission_mode` | no | worker permission mode for all profiles; default `bypassPermissions` |
 | `route_agent_tool` | no | `false` (the boolean) keeps the Agent tool usable alongside `delegate` |
-| `base_url` | yes | provider's Anthropic-compatible endpoint → `ANTHROPIC_BASE_URL` |
-| `api_key` | yes | sent as `Authorization: Bearer` (`ANTHROPIC_AUTH_TOKEN`) |
+| `description` | no | one line: what tasks this profile is for; shown to the main agent so it can pick |
+| `subscription` | no | `true`: the worker uses the owner's own subscription login; no `base_url`/`api_key`/`auth_header` allowed |
+| `base_url` | third-party: yes | provider's Anthropic-compatible endpoint → `ANTHROPIC_BASE_URL` |
+| `api_key` | third-party: yes | sent as `Authorization: Bearer` (`ANTHROPIC_AUTH_TOKEN`) |
 | `auth_header` | no | `"x-api-key"` sends it as `x-api-key` (`ANTHROPIC_API_KEY`) instead |
-| `model` | yes | worker's main model (`--model`, `ANTHROPIC_MODEL`) |
-| `models.opus/sonnet/haiku/subagent` | no | what the worker's internal aliases map to; each defaults to `model` |
+| `model` | third-party: yes; subscription: no | worker's main model (`--model`, `ANTHROPIC_MODEL`); on a subscription an alias such as `opus` works, and leaving it out uses the subscription's default |
+| `models.opus/sonnet/haiku/subagent` | no | what the worker's internal aliases map to; third-party: each defaults to `model`; subscription: only the ones written are set |
 | `timeout_ms` | no | `API_TIMEOUT_MS` |
 | `permission_mode` (profile) | no | overrides the top-level one |
 | `env` | no | extra environment variables for the worker |
@@ -152,7 +165,9 @@ worktrees do not have the file; `delegate` reads it from the main checkout.
   switches (`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`,
   `ANTHROPIC_BASE_URL`, `CLAUDE_CODE_USE_BEDROCK/VERTEX/FOUNDRY`), sets the profile's
   env, and also passes it through a temporary `--settings` file (mode 600, removed when
-  the worker ends) so a project's `settings.json` env cannot override the endpoint. It
+  the worker ends) so a project's `settings.json` env cannot override the endpoint.
+  A subscription profile keeps `CLAUDE_CODE_OAUTH_TOKEN` (the owner's login), clears the
+  rest of that list, and sets only the model variables it names. `delegate run` also
   records the parent's original values of every variable it changed in
   `CLAUDE_DELEGATE_OWNER_ENV`, which `delegate as-owner` uses to undo exactly those changes.
 - `delegate hook session-start` / `delegate hook pre-agent`, registered in

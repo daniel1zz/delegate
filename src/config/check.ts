@@ -3,7 +3,7 @@ import { Exit, fail } from "../kernel/errors.ts";
 import type { Output } from "../kernel/io.ts";
 import { guardIgnored } from "./guard.ts";
 import { configPath } from "./locate.ts";
-import { type Config, loadConfig } from "./validate.ts";
+import { type Config, isSubscription, loadConfig } from "./validate.ts";
 
 /** The project's config after the git guard (BR-5) and full validation (BR-4); anything else exits. */
 export function loadProjectConfig(root: string): { path: string; config: Config } {
@@ -18,7 +18,9 @@ export function check(root: string, io: Output): number {
   const { path, config: cfg } = loadProjectConfig(root);
   for (const name of Object.keys(cfg.profiles).sort()) {
     const p = cfg.profiles[name]!;
-    io.out(`${name === cfg.default ? "* " : "  "}${name}\tmodel=${p.model}\tbase_url=${p.base_url}`);
+    const source = isSubscription(p) ? `model=${p.model ?? "default"}\tsubscription` : `model=${p.model}\tbase_url=${p.base_url}`;
+    const desc = p.description === undefined ? "" : `\tdescription=${p.description}`;
+    io.out(`${name === cfg.default ? "* " : "  "}${name}\t${source}${desc}`);
   }
   io.err(`config ok: ${path}`);
   return Exit.ok;

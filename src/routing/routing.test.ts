@@ -113,11 +113,22 @@ describe("session-start", () => {
     const p = project(goodConfig);
     const r = hook("session-start", p.root, p.home);
     expect(r.code).toBe(0);
-    for (const s of ["Agent tool is blocked", "cheap, strong", "default: cheap", "delegate check"]) expect(r.stdout).toContain(s);
+    for (const s of ["Agent tool is blocked", "- cheap (model small-model)\n", "- strong (model big-model)\n", "default: cheap", "delegate check"]) {
+      expect(r.stdout).toContain(s);
+    }
     expect(r.stdout).not.toContain("SECRET");
 
     const noDefault = project(mutated((c) => delete c["default"]));
     expect(hook("session-start", noDefault.root, noDefault.home).stdout).toContain("default: none");
+  });
+
+  it("BR-13: each profile's description is listed so the main agent can pick one by -p", () => {
+    const p = project(mutated((c) => (c["profiles"].sub = { subscription: true, description: "hard design work" })));
+    const r = hook("session-start", p.root, p.home);
+    expect(r.stdout).toContain("- sub (subscription): hard design work");
+    expect(r.stdout).toContain("-p <name>");
+    const withModel = project(mutated((c) => (c["profiles"].sub = { subscription: true, model: "opus", description: "hard design work" })));
+    expect(hook("session-start", withModel.root, withModel.home).stdout).toContain("- sub (subscription, model opus): hard design work");
   });
 
   it("BR-13: a broken config is reported with its problems, still exit 0 and no keys", () => {

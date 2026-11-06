@@ -5,7 +5,7 @@ title: 产品
 
 ## 目的
 
-`delegate` 让一个 Claude Code 会话把子任务交给另一个 AI provider 去做：主会话照常走订阅，子任务由无头的 `claude -p` worker 执行，worker 的请求发到项目配置的第三方 provider（Anthropic 兼容的接口），用配置的 key 和模型。
+`delegate` 让一个 Claude Code 会话把子任务交给另一个 AI provider 去做：主会话照常走订阅，子任务由无头的 `claude -p` worker 执行，worker 的请求发到 profile 指定的来源：第三方 provider（Anthropic 兼容的接口，用配置的 key 和模型），或者负责人自己的订阅。每个 profile 可以写一句描述，主 agent 按描述给每个子任务选 profile，比如复杂任务用订阅模型、写代码用第三方模型。
 
 ## 使用者
 
@@ -14,7 +14,7 @@ title: 产品
 
 ## 承诺
 
-- P1 worker 只用配置的 provider：worker 的每个模型请求都发到配置的地址，带配置的 key 和模型名；不会悄悄用上主会话的订阅或别的登录信息。
+- P1 worker 只用 profile 明写的来源：第三方 profile 的 worker，每个模型请求都发到配置的地址，带配置的 key 和模型名，不会悄悄用上主会话的订阅或别的登录信息；只有写了 `subscription: true` 的 profile 才用负责人自己的订阅，而且不会被第三方的 key 或地址带偏。
 - P2 配置了才生效：项目里没有 `.claude/delegate.local.json` 时，什么都不改变；有配置时，主会话的 Agent 工具被拦下，子任务一律走 `delegate`。
 - P3 key 不进 git：配置文件没有被 git 忽略、或者已经被 git 跟踪时，拒绝运行。
 - P4 出错就说清楚：配置缺失、写错、找不到 profile 时报错退出，说明哪里错了、怎么改；绝不退回到订阅或 Agent 工具继续跑。
@@ -24,6 +24,6 @@ title: 产品
 ## 不做的事
 
 - 不做协议转换：只支持 Anthropic 兼容的接口；OpenAI 格式的 provider 要用户自己在中间放转换代理。
-- 不调度、不管成本：派几个 worker、什么时候派、花多少钱由主 agent 和用户决定。
+- 不调度、不管成本：派几个 worker、什么时候派、用哪个 profile、花多少钱由主 agent 和用户决定；profile 的描述只是给主 agent 的依据。
 - 不自动给项目开启：只有用户运行 `delegate init`（或让主 agent 运行）的项目才生效。
 - 不拦 Workflow 启动的 agent：只管 Agent 工具。

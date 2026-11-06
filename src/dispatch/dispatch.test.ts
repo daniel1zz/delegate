@@ -158,6 +158,73 @@ describe("worker environment", () => {
   });
 });
 
+describe("subscription worker", () => {
+  const parent = {
+    ANTHROPIC_API_KEY: "parent-key",
+    ANTHROPIC_AUTH_TOKEN: "parent-token",
+    CLAUDE_CODE_OAUTH_TOKEN: "sub-oauth",
+    ANTHROPIC_BASE_URL: "https://other.example",
+    CLAUDE_CODE_USE_BEDROCK: "1",
+    CLAUDE_CODE_USE_VERTEX: "1",
+    CLAUDE_CODE_USE_FOUNDRY: "1",
+  };
+  const withSub = (sub: Cfg) => setup(mutated((c) => (c["profiles"].sub = sub)));
+
+  it("BR-20: keeps the owner's OAuth login, drops third-party credentials and switches, and passes the model", () => {
+    const s = withSub({ subscription: true, model: "opus" });
+    expect(s.go(["-p", "sub", "do x"], { env: parent }).code).toBe(0);
+    const { env, argv, settings } = s.fake.read();
+    expect(env["CLAUDE_CODE_OAUTH_TOKEN"]).toBe("sub-oauth");
+    expect(env["ANTHROPIC_MODEL"]).toBe("opus");
+    for (const k of ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"]) {
+      expect(env[k]).toBeUndefined();
+    }
+    expect(argv.slice(5, 7)).toEqual(["--model", "opus"]);
+    expect(settings!.env).toEqual({ ANTHROPIC_MODEL: "opus" });
+    expect(env["CLAUDE_DELEGATE_PROFILE"]).toBe("sub");
+  });
+
+  it("BR-20: without a model there is no --model and no model variables; stderr says model=default", () => {
+    const s = withSub({ subscription: true });
+    const r = s.go(["-p", "sub", "do x"]);
+    expect(r.code).toBe(0);
+    const { env, argv } = s.fake.read();
+    expect(argv).not.toContain("--model");
+    for (const k of ["ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL", "ANTHROPIC_SMALL_FAST_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL"]) {
+      expect(env[k]).toBeUndefined();
+    }
+    expect(r.stderr).toContain("model=default");
+  });
+
+  it("BR-20: only the model aliases that are written are set", () => {
+    const s = withSub({ subscription: true, model: "opus", models: { haiku: "haiku" } });
+    s.go(["-p", "sub", "do x"]);
+    const env = s.fake.read().env;
+    expect(env["ANTHROPIC_DEFAULT_HAIKU_MODEL"]).toBe("haiku");
+    expect(env["ANTHROPIC_SMALL_FAST_MODEL"]).toBe("haiku");
+    expect(env["ANTHROPIC_DEFAULT_SONNET_MODEL"]).toBeUndefined();
+    expect(env["ANTHROPIC_DEFAULT_OPUS_MODEL"]).toBeUndefined();
+  });
+
+  it("BR-20: the owner record covers what was dropped but not the kept OAuth login", () => {
+    const s = withSub({ subscription: true, model: "opus" });
+    s.go(["-p", "sub", "do x"], { env: parent });
+    const owner = JSON.parse(s.fake.read().env["CLAUDE_DELEGATE_OWNER_ENV"]!);
+    expect(owner["ANTHROPIC_BASE_URL"]).toBe("https://other.example");
+    expect(owner["ANTHROPIC_API_KEY"]).toBe("parent-key");
+    expect(owner["ANTHROPIC_MODEL"]).toBeNull();
+    expect("CLAUDE_CODE_OAUTH_TOKEN" in owner).toBe(false);
+  });
+
+  it("BR-20: a third-party profile in the same config still drops the OAuth login", () => {
+    const s = withSub({ subscription: true });
+    s.go(["-p", "cheap", "do x"], { env: parent });
+    const env = s.fake.read().env;
+    expect(env["CLAUDE_CODE_OAUTH_TOKEN"]).toBeUndefined();
+    expect(env["ANTHROPIC_BASE_URL"]).toBe("http://127.0.0.1:1/cheap");
+  });
+});
+
 /** The system prompt the worker got, wherever --append-system-prompt sits. */
 const systemPrompt = (argv: string[]) => argv[argv.indexOf("--append-system-prompt") + 1]!;
 
