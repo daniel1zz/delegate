@@ -65,7 +65,10 @@ function denyReason(s: State): string | null {
 
 /** One line per profile for the main agent to choose from (BR-13). */
 function profileLine([name, p]: [string, Profile]): string {
-  const source = isSubscription(p) ? (p.model === undefined ? "subscription" : `subscription, model ${p.model}`) : `model ${p.model}`;
+  const parts = isSubscription(p) ? ["subscription"] : [];
+  if (p.model !== undefined) parts.push(`model ${p.model}`);
+  if (p.effort !== undefined) parts.push(`effort ${p.effort}`);
+  const source = parts.join(", ");
   return `- ${name} (${source})${p.description === undefined ? "" : `: ${p.description}`}`;
 }
 

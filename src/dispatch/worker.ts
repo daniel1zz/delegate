@@ -157,6 +157,8 @@ export function workerArgs(
   if (req.worktree !== undefined) args.push("-w", req.worktree);
   // reason: BR-10, the failure guidance applies to every worker; -r only adds who to message.
   args.push("--append-system-prompt", workerPrompt(req.reportTo));
+  // reason: BR-10, effort goes before extra_args so an --effort written there wins (claude takes the last one).
+  if (p.effort !== undefined) args.push("--effort", p.effort);
   args.push(...(p.extra_args ?? []));
   // reason: BR-10, a prompt starting with "-" must not be read as a claude option.
   args.push("--", req.prompt);

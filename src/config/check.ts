@@ -18,7 +18,9 @@ export function check(root: string, io: Output): number {
   const { path, config: cfg } = loadProjectConfig(root);
   for (const name of Object.keys(cfg.profiles).sort()) {
     const p = cfg.profiles[name]!;
-    const source = isSubscription(p) ? `model=${p.model ?? "default"}\tsubscription` : `model=${p.model}\tbase_url=${p.base_url}`;
+    const model = `model=${isSubscription(p) ? (p.model ?? "default") : p.model}`;
+    const effort = p.effort === undefined ? "" : `\teffort=${p.effort}`;
+    const source = `${model}${effort}\t${isSubscription(p) ? "subscription" : `base_url=${p.base_url}`}`;
     const desc = p.description === undefined ? "" : `\tdescription=${p.description}`;
     io.out(`${name === cfg.default ? "* " : "  "}${name}\t${source}${desc}`);
   }

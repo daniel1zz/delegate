@@ -106,6 +106,12 @@ describe("delegate check", () => {
       [(c) => (c["profiles"].cheap.env = { A: true }), 3, `"env.A"`],
       [(c) => (c["profiles"].cheap.extra_args = ["--max-turns", 3]), 3, `"extra_args"`],
       [(c) => (c["profiles"].cheap.extra_args = ["--max-turns", "3"]), 0, ""],
+      [(c) => (c["profiles"].cheap.effort = "lo"), 3, `profile "cheap": "effort"`],
+      [(c) => (c["profiles"].cheap.effort = 5), 3, `"effort"`],
+      [(c) => (c["profiles"].cheap.effort = "low"), 0, ""],
+      [(c) => (c["profiles"].cheap.effort = "xhigh"), 0, ""],
+      [(c) => (c["profiles"].sub = { subscription: true, effort: "max" }), 0, ""],
+      [(c) => (c["profiles"].sub = { subscription: true, effort: "ultra" }), 3, `profile "sub": "effort"`],
     ];
     for (const [mutate, code, named] of cases) {
       const { root, home } = repo();
@@ -152,6 +158,21 @@ describe("delegate check", () => {
       const out = cli(["check"], { cwd: t.root, home: t.home });
       expect({ code: out.code, named: out.stderr.includes(named) }).toEqual({ code, named: true });
     }
+  });
+
+  it("BR-4: effort is listed right after model, for third-party and subscription profiles", () => {
+    const { root, home } = repo();
+    const cfg = structuredClone(goodConfig) as Record<string, any>;
+    cfg["profiles"].cheap.effort = "low";
+    cfg["profiles"].sub = { subscription: true, effort: "max" };
+    configure(root, home, cfg);
+    const r = cli(["check"], { cwd: root, home });
+    expect(r.code).toBe(0);
+    expect(r.stdout).toBe(
+      "* cheap\tmodel=small-model\teffort=low\tbase_url=http://127.0.0.1:1/cheap\n" +
+        "  strong\tmodel=big-model\tbase_url=http://127.0.0.1:1/strong\n" +
+        "  sub\tmodel=default\teffort=max\tsubscription\n",
+    );
   });
 
   it("BR-4: a file that is not JSON, or not an object, exits 3", () => {

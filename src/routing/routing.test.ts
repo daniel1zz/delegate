@@ -132,6 +132,21 @@ describe("session-start", () => {
     expect(hook("session-start", withModel.root, withModel.home).stdout).toContain("- sub (subscription, model opus): hard design work");
   });
 
+  it("BR-13: effort is listed after model, and only when the profile sets it", () => {
+    const p = project(
+      mutated((c) => {
+        c["profiles"].cheap.effort = "low";
+        c["profiles"].sub = { subscription: true, effort: "high" };
+        c["profiles"].sub2 = { subscription: true, model: "opus", effort: "max", description: "hard" };
+      }),
+    );
+    const out = hook("session-start", p.root, p.home).stdout;
+    expect(out).toContain("- cheap (model small-model, effort low)");
+    expect(out).toContain("- strong (model big-model)");
+    expect(out).toContain("- sub (subscription, effort high)");
+    expect(out).toContain("- sub2 (subscription, model opus, effort max): hard");
+  });
+
   it("BR-13: a broken config is reported with its problems, still exit 0 and no keys", () => {
     const p = project(mutated((c) => delete c["profiles"].cheap.api_key));
     const r = hook("session-start", p.root, p.home);

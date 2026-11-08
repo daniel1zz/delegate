@@ -1,12 +1,16 @@
 import { existsSync, readFileSync } from "node:fs";
 import { Exit, fail } from "../kernel/errors.ts";
 
+export const EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"] as const;
+export type Effort = (typeof EFFORT_LEVELS)[number];
+
 export type ModelAlias = "opus" | "sonnet" | "haiku" | "subagent";
 export const MODEL_ALIASES: readonly ModelAlias[] = ["opus", "sonnet", "haiku", "subagent"];
 
 interface ProfileCommon {
   description?: string;
   models?: Partial<Record<ModelAlias, string>>;
+  effort?: Effort;
   timeout_ms?: number;
   permission_mode?: string;
   env?: Record<string, string | number>;
@@ -77,6 +81,10 @@ function profileProblems(name: string, p: unknown): string[] {
         } else if (!isNonEmptyString(v)) out.push(`${at}: "models.${k}" must be a non-empty string`);
       }
     }
+  }
+  const effort = p["effort"];
+  if (effort !== undefined && !(EFFORT_LEVELS as readonly unknown[]).includes(effort)) {
+    out.push(`${at}: "effort" must be one of ${EFFORT_LEVELS.join(", ")}`);
   }
   const t = p["timeout_ms"];
   if (t !== undefined && !(typeof t === "number" && Number.isInteger(t) && t > 0)) {

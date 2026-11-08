@@ -154,6 +154,7 @@ worktrees do not have the file; `delegate` reads it from the main checkout.
 | `auth_header` | no | `"x-api-key"` sends it as `x-api-key` (`ANTHROPIC_API_KEY`) instead |
 | `model` | third-party: yes; subscription: no | worker's main model (`--model`, `ANTHROPIC_MODEL`); on a subscription an alias such as `opus` works, and leaving it out uses the subscription's default |
 | `models.opus/sonnet/haiku/subagent` | no | what the worker's internal aliases map to; third-party: each defaults to `model`; subscription: only the ones written are set |
+| `effort` | no | one of `low`, `medium`, `high`, `xhigh`, `max` → `--effort <level>` (before `extra_args`; an `--effort` in `extra_args` wins); lower is faster and cheaper; shown next to the model in the profile list |
 | `timeout_ms` | no | `API_TIMEOUT_MS` |
 | `permission_mode` (profile) | no | overrides the top-level one |
 | `env` | no | extra environment variables for the worker |

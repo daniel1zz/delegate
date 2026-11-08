@@ -298,6 +298,37 @@ describe("worker command line", () => {
     expect(rest.slice(8)).toEqual(["--max-turns", "3", "--", "do x"]);
   });
 
+  it("BR-10: effort becomes --effort before extra_args, and is absent when not set", () => {
+    const none = setup();
+    none.go(["do x"]);
+    expect(none.fake.read().argv).not.toContain("--effort");
+
+    const s = setup(mutated((c) => (c["profiles"].cheap.effort = "low")));
+    s.go(["do x"]);
+    const rest = argsAfterSettings(s.fake.read().argv);
+    expect(rest.slice(rest.indexOf("--append-system-prompt") + 2)).toEqual(["--effort", "low", "--", "do x"]);
+
+    const sub = setup(mutated((c) => (c["profiles"].sub = { subscription: true, effort: "max" })));
+    sub.go(["-p", "sub", "do x"]);
+    const subRest = argsAfterSettings(sub.fake.read().argv);
+    expect(subRest.slice(subRest.indexOf("--append-system-prompt") + 2)).toEqual(["--effort", "max", "--", "do x"]);
+  });
+
+  it("BR-10: an --effort in extra_args comes after the effort field, so it wins", () => {
+    const s = setup(mutated((c) => ((c["profiles"].cheap.effort = "low"), (c["profiles"].cheap.extra_args = ["--effort", "high", "--max-turns", "3"]))));
+    s.go(["do x"]);
+    const rest = argsAfterSettings(s.fake.read().argv);
+    expect(rest.slice(rest.indexOf("--append-system-prompt") + 2)).toEqual(["--effort", "low", "--effort", "high", "--max-turns", "3", "--", "do x"]);
+  });
+
+  it("BR-10: an invalid effort exits 3 and starts no worker", () => {
+    const s = setup(mutated((c) => (c["profiles"].cheap.effort = "lo")));
+    const r = s.go(["do x"]);
+    expect(r.code).toBe(3);
+    expect(r.stderr).toContain("effort");
+    expect(s.fake.called()).toBe(false);
+  });
+
   it("BR-10: -C picks the worker's directory; a missing one exits 4 without a worker", () => {
     const s = setup();
     mkdirSync(join(s.root, "sub"));
