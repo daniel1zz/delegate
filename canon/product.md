@@ -7,6 +7,8 @@ title: 产品
 
 `delegate` 让一个 Claude Code 会话把子任务交给另一个 AI provider 去做：主会话照常走订阅，子任务由无头的 `claude -p` worker 执行，worker 的请求发到 profile 指定的来源：第三方 provider（Anthropic 兼容的接口，用配置的 key 和模型），或者负责人自己的订阅。每个 profile 可以写一句描述，主 agent 按描述给每个子任务选 profile，比如复杂任务用订阅模型、写代码用第三方模型。
 
+它也是这些 worker 的调度中枢：控制同时跑几个、超出时排队，列出所有 worker 的状态和用量，某个 profile 出错时按配置的顺序换到下一个，并让主会话和 worker 互发消息。worker 的运行方式通过适配器标准接入，第一版只有 Claude Code 的 `claude -p`（D-3）。
+
 ## 使用者
 
 - 在自己电脑上用 Claude Code 的开发者：想让主会话用订阅里的模型，同时把可以并行、可以用便宜模型的工作交给别的 provider。
@@ -24,6 +26,6 @@ title: 产品
 ## 不做的事
 
 - 不做协议转换：只支持 Anthropic 兼容的接口；OpenAI 格式的 provider 要用户自己在中间放转换代理。
-- 不调度、不管成本：派几个 worker、什么时候派、用哪个 profile、花多少钱由主 agent 和用户决定；profile 的描述只是给主 agent 的依据。
+- 不替主 agent 选 profile：哪个任务给哪个 profile 由主 agent 按描述决定；delegate 只在配置写明的切换顺序里换 profile（D-2、D-3）。
 - 不自动给项目开启：只有用户运行 `delegate init`（或让主 agent 运行）的项目才生效。
 - 不拦 Workflow 启动的 agent：只管 Agent 工具。
