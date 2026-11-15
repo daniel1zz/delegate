@@ -215,6 +215,8 @@ describe("subscription worker", () => {
     expect(owner["ANTHROPIC_API_KEY"]).toBe("parent-key");
     expect(owner["ANTHROPIC_MODEL"]).toBeNull();
     expect("CLAUDE_CODE_OAUTH_TOKEN" in owner).toBe(false);
+    expect(s.fake.read().env["CANON_SUBAGENT"]).toMatch(/^delegate-[0-9a-f]{8}$/); // a subscription worker is named for canon too
+    expect(owner["CANON_SUBAGENT"]).toBeNull();
   });
 
   it("BR-20: a third-party profile in the same config still drops the OAuth login", () => {

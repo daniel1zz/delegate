@@ -26,9 +26,11 @@ describe("as-owner environment", () => {
           ANTHROPIC_AUTH_TOKEN: null,
           CLAUDE_DELEGATE_CHILD: null,
           CLAUDE_DELEGATE_PROFILE: null,
+          CANON_SUBAGENT: null,
         }),
         CLAUDE_DELEGATE_CHILD: "1",
         CLAUDE_DELEGATE_PROFILE: "cheap",
+        CANON_SUBAGENT: "delegate-0f3c9a1e",
         ANTHROPIC_BASE_URL: "http://provider.example",
         ANTHROPIC_MODEL: "provider-model",
         ANTHROPIC_AUTH_TOKEN: "provider-key",
@@ -42,6 +44,7 @@ describe("as-owner environment", () => {
     expect(env["ANTHROPIC_AUTH_TOKEN"]).toBeUndefined();
     expect(env["CLAUDE_DELEGATE_CHILD"]).toBeUndefined();
     expect(env["CLAUDE_DELEGATE_PROFILE"]).toBeUndefined();
+    expect(env["CANON_SUBAGENT"]).toBeUndefined(); // the owner is not the worker canon names
     expect(env["CLAUDE_DELEGATE_OWNER_ENV"]).toBeUndefined();
     expect(env["UNRELATED"]).toBe("kept");
   });
