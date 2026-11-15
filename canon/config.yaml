@@ -13,3 +13,5 @@ setup: "bun install"
 
 # Rule/decision reviewer for canon work land (BR-2074 in canon): prompt on stdin, JSON verdict on stdout.
 review: "scripts/review-claude.sh"
+# 可疑引用的起点提交：这个提交里规则和决策之间已有的引用都算复核过，之后的变化才跟踪（canon links）
+links_since: "b26cfebdf8b5991ae4f3a7b89260e953566107fe"

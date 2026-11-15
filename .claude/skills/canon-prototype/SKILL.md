@@ -1,6 +1,6 @@
 ---
 name: canon-prototype
-description: "Use when a question is cheaper to answer by building something throwaway than by arguing: sanity-checking a state machine or data model by driving it by hand, or comparing a few UI variants of a screen before committing. Triggers: 'prototype this', 'let me play with it', 'try a few designs', 'mock up', 'show me some options', '原型', '做个原型', '先做个样子看看', '出几个方案看看'. Builds a terminal app over a pure logic module, or switchable UI variants on a real page; the answer becomes a canon decision. NOT for production UI implementation, architecture design (canon-design), or deciding what to build (canon-product)."
+description: "Use when a question is cheaper to answer by building something throwaway than by arguing: sanity-checking a state machine or data model by driving it by hand, or comparing a few UI variants of a screen before committing. Triggers: 'prototype this', 'let me play with it', 'mock up', 'show me some options', '原型', '先做个样子看看', '出几个方案看看'. NOT for production UI implementation, architecture design (canon-design), or deciding what to build (canon-product)."
 ---
 
 # Prototype (canon)
@@ -23,7 +23,7 @@ Before writing code, run `canon context <path>` for the code the prototype serve
 3. **No persistence by default.** State lives in memory. If the question is about persistence, use a scratch database or file named `PROTOTYPE-wipe-me`.
 4. **Skip the polish.** No tests, no error handling beyond what makes it run, no abstractions. Prototype code needs no rules or tests because it never lands on main.
 5. **Surface the state.** After every action (logic) or variant switch (UI), show the full relevant state.
-6. **It lives on the change branch only.** Commit it in the change's worktree; the branch plus `canon work stop --next "..."` carries it to the next session. Before `canon work land`, remove it or absorb the validated part properly (with rules and tests). The one exception: a chosen variant that the decision keeps as the implementation reference, committed as a static file at the path the decision names, outside the build.
+6. **It lives on the change branch only.** Commit it in the change's worktree; the branch plus `canon work stop --next "..."` carries it to the next session. Before `canon work land`, remove it or fold it in as section 5 says. The one exception: a chosen variant that the decision keeps as the implementation reference, committed as a static file at the path the decision names, outside the build.
 
 ## 3. UI variants: how different may they be
 
@@ -38,8 +38,8 @@ Before drawing anything, inventory the existing UI: `references/design-system-in
 
 The prototype's question states its judging criteria up front (task completion, density on a real data set, how the empty state reads). Then:
 
-- **The pick is a decision.** `canon decision new --title "<界面> 采用变体 <X>"`: 背景 is the question and criteria; 方案 lists every variant (with a screenshot path or the switcher URL) and why it was taken or rejected; 决定 names the winner and anything borrowed from others ("B 的标题栏 + C 的列表密度"); 后果 lists what changes in the real code. Write it in Chinese.
-- **A human picks** when the choice is direction: brand or visual identity, a structural variant, or a choice the humans reserved. Ask with `canon human ask`, citing the variants and your recommendation; work that does not depend on it continues.
+- **The pick is a decision** (canon-design section 4), titled `<界面> 采用变体 <X>`: 背景 is the question and criteria; 方案 lists the variants, each with a screenshot path or the switcher URL; 决定 names the winner and anything borrowed from others ("B 的标题栏 + C 的列表密度"); 后果 lists what changes in the real code.
+- **A human picks** the winner when the choice is direction: brand or visual identity, which structure a new screen gets, or a choice the humans reserved. Ask with `canon human ask`, citing the variants and your recommendation.
 - **Logic prototypes**: the answer becomes rules (the behaviour the model must have, with the edge cases the session found as examples) and, if there were real alternatives, a decision. Surprises worth keeping but not yet decided go to a note (`canon note new`).
 
 ## 5. After the pick
