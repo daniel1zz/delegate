@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { existsSync, mkdirSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { CONFIG_REL, MAIN, cli, configure, fakeClaude, goodConfig, killQuietly, repo, writeJson } from "../kernel/testkit.ts";
+import { workerName } from "./worker.ts";
 
 type Cfg = Record<string, any>;
 
@@ -253,6 +254,18 @@ describe("worker guidance", () => {
 });
 
 describe("worker command line", () => {
+  it("BR-9: the worker carries CANON_SUBAGENT=delegate-<first 8 of its session id>, and the owner record has its parent value", () => {
+    const s = setup();
+    s.go(["do x"]);
+    const { argv, env } = s.fake.read();
+    const id = argsAfterSettings(argv)[1]!;
+    expect(env["CANON_SUBAGENT"]).toBe(`delegate-${id.slice(0, 8)}`);
+    expect(env["CANON_SUBAGENT"]).toMatch(/^[A-Za-z0-9_-]+$/);
+    expect(JSON.parse(env["CLAUDE_DELEGATE_OWNER_ENV"]!)["CANON_SUBAGENT"]).toBeNull();
+    // a resumed worker has the same session id, so the same name
+    expect(workerName("0f3c9a1e-2b4d-4c6e-8f00-123456789abc")).toBe("delegate-0f3c9a1e");
+  });
+
   it("BR-10: the default command line, with a fresh session id and the prompt after --", () => {
     const s = setup();
     s.go(["do x"]);

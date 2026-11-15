@@ -77,6 +77,9 @@ function withCommon(env: Record<string, string>, p: Profile): Record<string, str
   return env;
 }
 
+/** The name canon records the worker under (BR-9): stable for one worker session, so a resumed worker keeps it. */
+export const workerName = (sessionId: string): string => `delegate-${sessionId.replace(/[^A-Za-z0-9]/g, "").slice(0, 8)}`;
+
 /** Where the worker records the owner's original environment (BR-9, BR-17). */
 export const OWNER_ENV = "CLAUDE_DELEGATE_OWNER_ENV";
 
@@ -86,13 +89,14 @@ export function workerEnv(
   provider: Record<string, string>,
   profileName: string,
   stripped: readonly string[],
+  workerName: string,
 ): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(parent)) if (v !== undefined) env[k] = v;
   for (const k of stripped) delete env[k];
   // reason: BR-17, every variable this function sets or deletes is recorded with its parent value,
   // absent meaning null, so as-owner can undo exactly these changes and nothing else.
-  const changed = [...new Set<string>([...stripped, ...Object.keys(provider), "CLAUDE_DELEGATE_CHILD", "CLAUDE_DELEGATE_PROFILE"])].sort();
+  const changed = [...new Set<string>([...stripped, ...Object.keys(provider), "CLAUDE_DELEGATE_CHILD", "CLAUDE_DELEGATE_PROFILE", "CANON_SUBAGENT"])].sort();
   const owner: Record<string, string | null> = {};
   for (const k of changed) owner[k] = parent[k] === undefined ? null : parent[k];
   return {
@@ -100,6 +104,8 @@ export function workerEnv(
     ...provider,
     CLAUDE_DELEGATE_CHILD: "1",
     CLAUDE_DELEGATE_PROFILE: profileName,
+    // reason: BR-9, canon records the worker's claims and landings under this name instead of the session that started it
+    CANON_SUBAGENT: workerName,
     [OWNER_ENV]: JSON.stringify(owner),
   };
 }
