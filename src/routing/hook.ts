@@ -1,4 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { loadProjectConfig } from "../config/check.ts";
 import { configPath, projectRoot } from "../config/locate.ts";
 import { type Profile, isSubscription } from "../config/validate.ts";
@@ -92,8 +93,37 @@ function sessionText(s: State): string | null {
   }
 }
 
+/**
+ * BR-12 rule 0: the built-in web-fetch subagent only reads web pages, and is the only way a session
+ * without a direct WebFetch tool can read one. A custom agent defined under the same name may carry
+ * other tools, so any such definition (project or HOME) keeps it blocked. Unreadable input does not count.
+ */
+function isBuiltInWebFetch(input: string, env: Env, cwd: string): boolean {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(input);
+  } catch {
+    return false;
+  }
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return false;
+  const toolInput = (raw as Record<string, unknown>)["tool_input"];
+  if (typeof toolInput !== "object" || toolInput === null) return false;
+  if ((toolInput as Record<string, unknown>)["subagent_type"] !== "web-fetch") return false;
+  const home = env["HOME"];
+  const definitions = [join(projectRoot(undefined, env, cwd), ".claude", "agents", "web-fetch.md")];
+  if (home) definitions.push(join(home, ".claude", "agents", "web-fetch.md"));
+  return !definitions.some((d) => existsSync(d));
+}
+
 /** `delegate hook <event>` (BR-12, BR-13); always exits 0 so Claude Code reads the decision. */
-export function hook(event: HookEvent, env: Env, cwd: string, io: Output): number {
+export function hook(event: HookEvent, env: Env, cwd: string, io: Output, input = ""): number {
+  if (event === "pre-agent") {
+    try {
+      if (isBuiltInWebFetch(input, env, cwd)) return 0;
+    } catch {
+      // reason: BR-12 rule 5, an unexpected error falls through to the normal decision, which blocks on errors.
+    }
+  }
   let s: State | { kind: "error"; message: string };
   try {
     s = state(env, cwd);

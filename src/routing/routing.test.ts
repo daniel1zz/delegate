@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CONFIG_REL, cli, configure, goodConfig, repo, sh, tmp, writeJson } from "../kernel/testkit.ts";
 
@@ -12,9 +13,17 @@ const mutated = (f: (c: Cfg) => void): Cfg => {
 const HOOK_INPUT = JSON.stringify({ hook_event_name: "PreToolUse", tool_name: "Agent", tool_input: { prompt: "x" } });
 
 /** Runs a hook as Claude Code would: CLAUDE_PROJECT_DIR set, the event's JSON on stdin. */
-function hook(event: string, project: string, home: string, env: Record<string, string> = {}, cwd = project) {
-  return cli(["hook", event], { cwd, home, env: { CLAUDE_PROJECT_DIR: project, ...env }, stdin: HOOK_INPUT });
+function hook(event: string, project: string, home: string, env: Record<string, string> = {}, cwd = project, stdin = HOOK_INPUT) {
+  return cli(["hook", event], { cwd, home, env: { CLAUDE_PROJECT_DIR: project, ...env }, stdin });
 }
+
+const defineAgent = (dir: string) => {
+  mkdirSync(join(dir, ".claude", "agents"), { recursive: true });
+  writeFileSync(join(dir, ".claude", "agents", "web-fetch.md"), "x");
+};
+
+const agentInput = (subagent_type: string) =>
+  JSON.stringify({ hook_event_name: "PreToolUse", tool_name: "Agent", tool_input: { prompt: "x", subagent_type } });
 
 function decision(stdout: string): { denied: boolean; reason: string } {
   if (stdout === "") return { denied: false, reason: "" };
@@ -96,6 +105,24 @@ describe("pre-agent", () => {
     const wt = join(tmp(), "wt");
     sh(p.root, ["git", "worktree", "add", "-q", "-b", "side", wt], p.home);
     expect(decision(hook("pre-agent", wt, p.home).stdout).denied).toBe(true);
+  });
+});
+
+describe("pre-agent web-fetch", () => {
+  it("BR-12: the built-in web-fetch subagent is let through even where routing is on or in a worker", () => {
+    const p = project(goodConfig);
+    expect(decision(hook("pre-agent", p.root, p.home, {}, p.root, agentInput("web-fetch")).stdout).denied).toBe(false);
+    expect(decision(hook("pre-agent", p.root, p.home, { CLAUDE_DELEGATE_CHILD: "1" }, p.root, agentInput("web-fetch")).stdout).denied).toBe(false);
+  });
+  it("BR-12: other subagent types, a custom web-fetch definition or unreadable input stay blocked", () => {
+    const p = project(goodConfig);
+    expect(decision(hook("pre-agent", p.root, p.home, {}, p.root, agentInput("general-purpose")).stdout).denied).toBe(true);
+    expect(decision(hook("pre-agent", p.root, p.home, {}, p.root, "not json").stdout).denied).toBe(true);
+    defineAgent(p.root);
+    expect(decision(hook("pre-agent", p.root, p.home, {}, p.root, agentInput("web-fetch")).stdout).denied).toBe(true);
+    const q = project(goodConfig);
+    defineAgent(q.home);
+    expect(decision(hook("pre-agent", q.root, q.home, {}, q.root, agentInput("web-fetch")).stdout).denied).toBe(true);
   });
 });
 

@@ -118,9 +118,9 @@ const commands: Record<string, Command> = {
       if (!(HOOK_EVENTS as readonly string[]).includes(event)) {
         fail(Exit.usage, `hook: unknown event ${event} (expected ${HOOK_EVENTS.join(" or ")})`);
       }
-      // reason: BR-12, the hook's input is not needed, but it is drained so Claude Code never blocks writing it.
-      await ctx.readStdin();
-      return hook(event as HookEvent, ctx.env, ctx.cwd, ctx.io);
+      // reason: BR-12 rule 0 reads the subagent type; reading also drains stdin so Claude Code never blocks writing it.
+      const input = await ctx.readStdin();
+      return hook(event as HookEvent, ctx.env, ctx.cwd, ctx.io, input);
     },
   },
 };
