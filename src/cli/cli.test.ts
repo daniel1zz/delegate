@@ -41,8 +41,11 @@ describe("exit codes", () => {
     expect(nested.code).toBe(1);
     expect(nested.stderr.startsWith("delegate: ")).toBe(true);
 
-    // reason: BR-1, as-owner returns the command's own exit code and uses 2 for its own usage error.
-    expect(cli(["as-owner", "--", "sh", "-c", "exit 7"], { cwd: ok.root, home: ok.home }).code).toBe(7);
+    // reason: BR-1, as-owner returns the command's own exit code and uses 2 for its own usage error;
+    // the "other" row adds no `delegate: ` line, the command's stderr is all there is.
+    const own = cli(["as-owner", "--", "sh", "-c", "echo own >&2; exit 7"], { cwd: ok.root, home: ok.home });
+    expect(own.code).toBe(7);
+    expect(own.stderr).toBe("own\n");
     expect(cli(["as-owner", "--"], { cwd: ok.root, home: ok.home }).code).toBe(2);
   });
 });
