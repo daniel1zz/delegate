@@ -78,18 +78,18 @@ function sessionText(s: State): string | null {
     case "off":
       return null;
     case "worker":
-      return `You are a delegated worker (delegate, profile ${s.profile}) started by another Claude session. Do the task yourself: the Agent tool and further delegation are refused in this session.`;
+      return `You are a delegated worker (delegate, profile ${s.profile}) started by another Claude session. Do the task yourself: the Agent tool (except the built-in web-fetch subagent) and further delegation are refused in this session.`;
     case "routed":
       return (
         "This project routes subagent work through the delegate skill (headless claude -p workers on the source each profile names: " +
-        "a third-party provider or the owner's own subscription; config .claude/delegate.local.json): the Agent tool is blocked. " +
+        "a third-party provider or the owner's own subscription; config .claude/delegate.local.json): the Agent tool is blocked, except the built-in web-fetch subagent. " +
         "Load the delegate skill before dispatching work. Profiles:\n" +
         s.profiles.map(profileLine).join("\n") +
         `\ndefault: ${s.default ?? "none"}. For each task pick the profile whose description fits it and pass it as -p <name> to delegate run; ` +
         `if no description fits, use the default (no -p needed). Check the config with: ${CHECK_CMD}`
       );
     case "broken":
-      return `delegate: this project's config has problems, and the Agent tool stays blocked until they are fixed:\n${s.problems}\nCheck with: ${CHECK_CMD}`;
+      return `delegate: this project's config has problems, and the Agent tool stays blocked until they are fixed, except the built-in web-fetch subagent:\n${s.problems}\nCheck with: ${CHECK_CMD}`;
   }
 }
 

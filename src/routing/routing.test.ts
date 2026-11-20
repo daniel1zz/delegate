@@ -189,4 +189,16 @@ describe("session-start", () => {
     expect(r.stdout).toContain("worker");
     expect(r.stdout).toContain("cheap");
   });
+
+  it("BR-13: every reminder that says the Agent tool is blocked names the built-in web-fetch exception (BR-12 item 0)", () => {
+    const routed = project(goodConfig);
+    const broken = project(mutated((c) => delete c["profiles"].cheap.api_key));
+    const worker = project();
+    const outs = [
+      hook("session-start", routed.root, routed.home).stdout,
+      hook("session-start", broken.root, broken.home).stdout,
+      hook("session-start", worker.root, worker.home, { CLAUDE_DELEGATE_CHILD: "1", CLAUDE_DELEGATE_PROFILE: "cheap" }).stdout,
+    ];
+    for (const out of outs) expect(out).toContain("except the built-in web-fetch subagent");
+  });
 });

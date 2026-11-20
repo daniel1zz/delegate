@@ -2,6 +2,7 @@
 id: BR-1
 title: 退出码表：每个结果对应一个固定的退出码
 status: active
+business: 退出码
 ---
 
 ## 规则
@@ -14,12 +15,12 @@ status: active
 | 1 | 被拒绝：在 worker 里再派 worker、配置文件没被 git 忽略或已被 git 跟踪 |
 | 2 | 用法错误（BR-2） |
 | 3 | 配置或 profile 不存在、不完整、写错，包括模板还没填 |
-| 4 | 环境错误：找不到 `claude` 或 `git` 命令、指定的目录不存在 |
+| 4 | 环境错误：找不到 `claude` 或 `git` 命令、指定的目录不存在、`as-owner` 读到的负责人环境记录不合法（BR-17）、`as-owner` 要执行的命令无法启动（BR-18） |
 | 5 | 冲突：要生成的文件已经存在 |
 | 70 | delegate 自己的 bug：没有预料到的异常，stderr 是 `delegate: internal error:` 和调用栈 |
 | 其他 | 派出去的 worker（`claude -p`）或 `as-owner` 执行的命令自己的退出码，原样返回 |
 
-除 0 以外的每种结果，stderr 都有一行以 `delegate: ` 开头的说明。
+除 0 和「其他」以外的每种结果，stderr 都有一行以 `delegate: ` 开头的说明；「其他」一行的 stderr 由 worker 或命令自己决定。
 
 ## 例子
 
