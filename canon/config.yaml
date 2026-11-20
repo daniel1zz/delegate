@@ -10,6 +10,11 @@ tests:
 test_command: "bun test {file} --reporter=junit --reporter-outfile={report}"
 typecheck_command: "bunx tsc --noEmit -p tsconfig.json"
 setup: "bun install"
+# 每次合入后在主 checkout 上重新构建并安装到 ~/.claude/skills/delegate（先测再合，main 上的提交都测过；install 先写临时文件再改名，正在运行的 worker 不受影响）。
+# 没有这一步时，合入的改动不会到达本机正在用的 delegate（2026-11-20 发现：安装停在 11-15，C-22、C-23、C-24 都没生效）。
+hooks:
+  after_land:
+    - "bun install --frozen-lockfile && bun run build && ./dist/delegate install"
 
 # Rule/decision reviewer for canon work land (BR-2074 in canon): prompt on stdin, JSON verdict on stdout.
 review: "scripts/review-claude.sh"
