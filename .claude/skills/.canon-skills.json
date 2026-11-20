@@ -1,6 +1,6 @@
 {
   "note": "Written by canon install; edit the skills in canon, not here.",
-  "version": "d34ad9e320",
+  "version": "1b4e094951",
   "files": {
     "canon-prototype/SKILL.md": "291a02efa7ded581fc8094eae0993facbc7d67dad60efd5fc66d93fa694f0fa7",
     "canon-prototype/references/design-system-inheritance.md": "6006eb48dfedf23016e89428d019e9dad5271042bf422c3a79cb115b1cf96d5f",
@@ -20,7 +20,7 @@
     "canon-test/SKILL.md": "3783206401ffa41ced4ade0b25564c38d8766af810cca74ef62db4c1451692b7",
     "canon-test/references/false-green-patterns.md": "a6e7e3d2435f281d8f8e234a4b281352cf10b59414eccd3b5a77e8e151b15405",
     "canon-rules/SKILL.md": "6df9f4cd10a2ad7e76abb52809b8e36a572012f29e2e2d9fd1170ec86bf47785",
-    "canon-parallel/SKILL.md": "0a8c2e83fed2b350340ccc6d80435f5f4bdcea44efce031a3a89f88d86f284a7",
+    "canon-parallel/SKILL.md": "8e0659e359c01bf6428c4b0961e745145981f0b4bb6e7977e73c0c6c895b8cf4",
     "canon-design/SKILL.md": "7077e85ab09ae47e61dc7bec49fe8d9509ba0218dcef27fa9bf5fa5050a187f5",
     "canon-design/references/api-design.md": "575394757feff0b9558252aa43df42fb26e7b7031691624464ed172a4b934e11",
     "canon-design/references/architecture-patterns.md": "58409056f3c17fb7cb0fedf3a049e4a65d53ec15c3a5b22ef23776190b57cdf3",
