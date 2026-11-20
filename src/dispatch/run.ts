@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import { loadProjectConfig } from "../config/check.ts";
 import { Exit, fail } from "../kernel/errors.ts";
 import type { Output } from "../kernel/io.ts";
+import { checkReport, findTranscript, sizeOf } from "./report.ts";
 import { type Env, type RunRequest, chooseProfile, permissionMode, providerEnv, strippedVariables, workerArgs, workerEnv, workerName } from "./worker.ts";
 
 /** Refuses to run inside a worker (BR-7); checked before anything else is read. */
@@ -39,12 +40,15 @@ export async function run(root: string, req: RunRequest, ctx: { env: Env; cwd: s
     const settings = join(dir, "settings.json");
     writeFileSync(settings, JSON.stringify({ env: provider }), { mode: 0o600 });
 
+    // reason: BR-21, a resumed session's transcript already holds older messages; only what this run appends counts.
+    const offset = session.resumed ? sizeOf(findTranscript(ctx.env, workDir, session.id)) : 0;
     ctx.io.err(`delegate: profile=${name} model=${profile.model ?? "default"} mode=${mode} session=${session.id}`);
     const child = Bun.spawn([claude, ...workerArgs(req, profile, mode, settings, session)], {
       cwd: workDir,
       env: workerEnv(ctx.env, provider, name, strippedVariables(profile), workerName(session.id)),
       stdin: "ignore",
-      stdout: "inherit",
+      // reason: BR-21, stdout is read in full so the report can be added to the JSON; the worker prints it once, at its end.
+      stdout: "pipe",
       stderr: "inherit",
     });
     // reason: BR-11, a signal to delegate goes to the worker; delegate waits for it so the
@@ -52,8 +56,9 @@ export async function run(root: string, req: RunRequest, ctx: { env: Env; cwd: s
     const forward = (sig: NodeJS.Signals) => child.kill(sig);
     for (const s of FORWARDED) process.on(s, forward);
     try {
-      const code = await child.exited;
+      const [code, stdout] = await Promise.all([child.exited, new Response(child.stdout).text()]);
       const sig = child.signalCode;
+      emitStdout(stdout, ctx, workDir, session.id, offset);
       if (sig === null || sig === undefined) return code;
       return 128 + (typeof sig === "number" ? sig : constants.signals[sig]);
     } finally {
@@ -62,4 +67,22 @@ export async function run(root: string, req: RunRequest, ctx: { env: Env; cwd: s
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+}
+
+/** Writes the worker's stdout, plus the report when BR-21 holds; a failed check never changes the run (BR-22). */
+function emitStdout(stdout: string, ctx: { env: Env; io: Output }, workDir: string, id: string, offset: number): void {
+  let text = stdout;
+  try {
+    const c = checkReport(stdout, ctx.env, workDir, id, offset);
+    if (c.kind === "report") {
+      text = c.stdout;
+      ctx.io.err(c.notice);
+    } else if (c.kind === "unchecked") {
+      ctx.io.err(`delegate: cannot check whether the last message is the report: ${c.why}`);
+    }
+  } catch (e) {
+    // reason: BR-22, an error while checking must not fail the run or lose the worker's output.
+    ctx.io.err(`delegate: cannot check whether the last message is the report: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  process.stdout.write(text);
 }

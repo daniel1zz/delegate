@@ -151,6 +151,12 @@ if (process.env.FAKE_CLAUDE_WAIT) {
   }
   setInterval(() => {}, 1000);
 } else {
+if (process.env.FAKE_CLAUDE_TRANSCRIPT_DIR) {
+  // reason: BR-21, like Claude Code, append this run's messages to <dir>/<session id>.jsonl
+  const si = Math.max(argv.indexOf("--resume"), argv.indexOf("--session-id"));
+  fs.mkdirSync(process.env.FAKE_CLAUDE_TRANSCRIPT_DIR, { recursive: true });
+  fs.appendFileSync(process.env.FAKE_CLAUDE_TRANSCRIPT_DIR + "/" + argv[si + 1] + ".jsonl", process.env.FAKE_CLAUDE_TRANSCRIPT ?? "");
+}
 if (process.env.FAKE_CLAUDE_SIGNAL) process.kill(process.pid, process.env.FAKE_CLAUDE_SIGNAL);
 process.stdout.write(process.env.FAKE_CLAUDE_STDOUT ?? '{"result":"ok"}');
 process.exit(Number(process.env.FAKE_CLAUDE_EXIT ?? 0));

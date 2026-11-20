@@ -97,8 +97,14 @@ and does not run the command; there is no silent fallback to the provider enviro
 ## Reading the result
 
 stdout is Claude Code's JSON result: `.result` (final reply), `.is_error`,
-`.session_id`, `.total_cost_usd`. stderr starts with
-`delegate: profile=… model=… mode=… session=…`. Spot-check the claims that matter
+`.session_id`, `.total_cost_usd`. `.result` is only the worker's LAST message. When
+that message is much shorter than the longest one the worker wrote in this run (a worker
+that reported and then kept going), `delegate` adds `.delegate_report` (the longest
+message in full) and `.delegate_report_reason`, and prints
+`delegate: the last message looks shorter than the report; …` on stderr: read
+`.delegate_report` instead of resuming the worker to ask for the report. If stderr says
+`delegate: cannot check …`, the transcript could not be read and `.result` is all there is.
+stderr starts with `delegate: profile=… model=… mode=… session=…`. Spot-check the claims that matter
 (diff, test output) before relying on them; the worker's summary is not proof.
 
 Exit codes: 0 ok · 1 refused (nested, config not gitignored or tracked) · 2 usage ·
