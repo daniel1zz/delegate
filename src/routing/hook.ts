@@ -73,23 +73,25 @@ function profileLine([name, p]: [string, Profile]): string {
   return `- ${name} (${source})${p.description === undefined ? "" : `: ${p.description}`}`;
 }
 
-function sessionText(s: State): string | null {
+function sessionText(s: State, webFetchOpen: boolean): string | null {
+  // reason: BR-13, the exception is stated only when BR-12 rule 0 would really let web-fetch through.
+  const except = webFetchOpen ? " (except the built-in web-fetch subagent)" : "";
   switch (s.kind) {
     case "off":
       return null;
     case "worker":
-      return `You are a delegated worker (delegate, profile ${s.profile}) started by another Claude session. Do the task yourself: the Agent tool (except the built-in web-fetch subagent) and further delegation are refused in this session.`;
+      return `You are a delegated worker (delegate, profile ${s.profile}) started by another Claude session. Do the task yourself: the Agent tool${except} and further delegation are refused in this session.`;
     case "routed":
       return (
         "This project routes subagent work through the delegate skill (headless claude -p workers on the source each profile names: " +
-        "a third-party provider or the owner's own subscription; config .claude/delegate.local.json): the Agent tool is blocked, except the built-in web-fetch subagent. " +
+        `a third-party provider or the owner's own subscription; config .claude/delegate.local.json): the Agent tool is blocked${except}. ` +
         "Load the delegate skill before dispatching work. Profiles:\n" +
         s.profiles.map(profileLine).join("\n") +
         `\ndefault: ${s.default ?? "none"}. For each task pick the profile whose description fits it and pass it as -p <name> to delegate run; ` +
         `if no description fits, use the default (no -p needed). Check the config with: ${CHECK_CMD}`
       );
     case "broken":
-      return `delegate: this project's config has problems, and the Agent tool stays blocked until they are fixed, except the built-in web-fetch subagent:\n${s.problems}\nCheck with: ${CHECK_CMD}`;
+      return `delegate: this project's config has problems, and the Agent tool stays blocked until they are fixed${except}:\n${s.problems}\nCheck with: ${CHECK_CMD}`;
   }
 }
 
@@ -109,10 +111,24 @@ function isBuiltInWebFetch(input: string, env: Env, cwd: string): boolean {
   const toolInput = (raw as Record<string, unknown>)["tool_input"];
   if (typeof toolInput !== "object" || toolInput === null) return false;
   if ((toolInput as Record<string, unknown>)["subagent_type"] !== "web-fetch") return false;
+  return !customWebFetchDefined(env, cwd);
+}
+
+/** BR-12 rule 0: a web-fetch agent defined in the project or under HOME replaces the built-in one. */
+function customWebFetchDefined(env: Env, cwd: string): boolean {
   const home = env["HOME"];
   const definitions = [join(projectRoot(undefined, env, cwd), ".claude", "agents", "web-fetch.md")];
   if (home) definitions.push(join(home, ".claude", "agents", "web-fetch.md"));
-  return !definitions.some((d) => existsSync(d));
+  return definitions.some((d) => existsSync(d));
+}
+
+/** Whether BR-12 rule 0 lets the built-in web-fetch subagent through here; an error counts as no. */
+function webFetchOpen(env: Env, cwd: string): boolean {
+  try {
+    return !customWebFetchDefined(env, cwd);
+  } catch {
+    return false;
+  }
 }
 
 /** `delegate hook <event>` (BR-12, BR-13); always exits 0 so Claude Code reads the decision. */
@@ -140,7 +156,7 @@ export function hook(event: HookEvent, env: Env, cwd: string, io: Output, input 
     }
   } else {
     const text =
-      s.kind === "error" ? `delegate: internal error in the session-start hook; the Agent tool will be blocked:\n${s.message}` : sessionText(s);
+      s.kind === "error" ? `delegate: internal error in the session-start hook; the Agent tool will be blocked:\n${s.message}` : sessionText(s, webFetchOpen(env, cwd));
     if (text !== null) io.out(text);
   }
   return 0;

@@ -201,4 +201,21 @@ describe("session-start", () => {
     ];
     for (const out of outs) expect(out).toContain("except the built-in web-fetch subagent");
   });
+
+  it("BR-13: with a web-fetch agent defined in the project or under HOME, the reminder states no web-fetch exception", () => {
+    const inProject = project(goodConfig);
+    defineAgent(inProject.root);
+    const inHome = project(goodConfig);
+    defineAgent(inHome.home);
+    for (const p of [inProject, inHome]) {
+      const out = hook("session-start", p.root, p.home).stdout;
+      expect(out).toContain("Agent tool is blocked");
+      expect(out).not.toContain("web-fetch");
+    }
+    const worker = project();
+    defineAgent(worker.home);
+    const w = hook("session-start", worker.root, worker.home, { CLAUDE_DELEGATE_CHILD: "1", CLAUDE_DELEGATE_PROFILE: "cheap" }).stdout;
+    expect(w).toContain("worker");
+    expect(w).not.toContain("web-fetch");
+  });
 });
