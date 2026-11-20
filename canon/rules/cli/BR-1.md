@@ -3,6 +3,9 @@ id: BR-1
 title: 退出码表：每个结果对应一个固定的退出码
 status: active
 business: 退出码
+links:
+  BR-17: 5e97f4f2b1b86e8d
+  BR-18: 2f5418025929b0e5
 ---
 
 ## 规则
