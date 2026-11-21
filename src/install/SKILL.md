@@ -55,6 +55,9 @@ Below, `delegate` means `~/.claude/skills/delegate/bin/delegate`.
    ```
 
    Long briefs: write them to a file and pass `- < brief.md`.
+   The `-n` name is also the worker's canon name (`CANON_SUBAGENT`): in a canon project,
+   `canon work delegate <C-n> --to <worker-name>` before the run, and the worker claims it as
+   that name. Use letters, digits, `-` and `_` only; anything else exits 2 before the worker starts.
 5. The brief is the worker's only context, the same as for an Agent-tool subagent.
 
 Options of `delegate run`: `-p/--profile`, `-n/--name`, `-C/--cwd`, `-w/--worktree`,

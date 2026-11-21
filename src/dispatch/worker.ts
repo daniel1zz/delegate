@@ -77,8 +77,14 @@ function withCommon(env: Record<string, string>, p: Profile): Record<string, str
   return env;
 }
 
-/** The name canon records the worker under (BR-9): stable for one worker session, so a resumed worker keeps it. */
-export const workerName = (sessionId: string): string => `delegate-${sessionId.replace(/[^A-Za-z0-9]/g, "").slice(0, 8)}`;
+/** What canon accepts as a worker name in CANON_SUBAGENT (canon BR-2495). */
+export const CANON_NAME = /^[A-Za-z0-9_-]+$/;
+
+/**
+ * The name canon records the worker under (BR-9): its `-n` name, which the owner knows before the worker starts and can
+ * delegate a change to; without one, a name from its session id, stable for one worker session so a resumed worker keeps it.
+ */
+export const workerName = (sessionId: string, name?: string): string => name ?? `delegate-${sessionId.replace(/[^A-Za-z0-9]/g, "").slice(0, 8)}`;
 
 /** Where the worker records the owner's original environment (BR-9, BR-17). */
 export const OWNER_ENV = "CLAUDE_DELEGATE_OWNER_ENV";

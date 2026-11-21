@@ -5,7 +5,7 @@ import { loadProjectConfig } from "../config/check.ts";
 import { Exit, fail } from "../kernel/errors.ts";
 import type { Output } from "../kernel/io.ts";
 import { checkReport, findTranscript, sizeOf } from "./report.ts";
-import { type Env, type RunRequest, chooseProfile, permissionMode, providerEnv, strippedVariables, workerArgs, workerEnv, workerName } from "./worker.ts";
+import { type Env, type RunRequest, CANON_NAME, chooseProfile, permissionMode, providerEnv, strippedVariables, workerArgs, workerEnv, workerName } from "./worker.ts";
 
 /** Refuses to run inside a worker (BR-7); checked before anything else is read. */
 export function refuseNested(env: Env): void {
@@ -20,6 +20,8 @@ const FORWARDED = ["SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT"] as const;
 
 /** `delegate run` (BR-8 to BR-11): start one worker and hand back its output and exit code. */
 export async function run(root: string, req: RunRequest, ctx: { env: Env; cwd: string; io: Output }): Promise<number> {
+  // reason: BR-9, the -n name is the worker's canon name too; one canon would refuse is a usage error here, before anything starts
+  if (req.name !== undefined && !CANON_NAME.test(req.name)) fail(Exit.usage, `-n ${JSON.stringify(req.name)}: the worker's name is also its canon name, so it is letters, digits, - and _ only`);
   const { config } = loadProjectConfig(root);
   const { name, profile } = chooseProfile(config, req.profile);
 
@@ -45,7 +47,7 @@ export async function run(root: string, req: RunRequest, ctx: { env: Env; cwd: s
     ctx.io.err(`delegate: profile=${name} model=${profile.model ?? "default"} mode=${mode} session=${session.id}`);
     const child = Bun.spawn([claude, ...workerArgs(req, profile, mode, settings, session)], {
       cwd: workDir,
-      env: workerEnv(ctx.env, provider, name, strippedVariables(profile), workerName(session.id)),
+      env: workerEnv(ctx.env, provider, name, strippedVariables(profile), workerName(session.id, req.name)),
       stdin: "ignore",
       // reason: BR-21, stdout is read in full so the report can be added to the JSON; the worker prints it once, at its end.
       stdout: "pipe",

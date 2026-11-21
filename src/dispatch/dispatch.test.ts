@@ -256,7 +256,7 @@ describe("worker guidance", () => {
 });
 
 describe("worker command line", () => {
-  it("BR-9: the worker carries CANON_SUBAGENT=delegate-<first 8 of its session id>, and the owner record has its parent value", () => {
+  it("BR-9: without -n the worker carries CANON_SUBAGENT=delegate-<first 8 of its session id>, and the owner record has its parent value", () => {
     const s = setup();
     s.go(["do x"]);
     const { argv, env } = s.fake.read();
@@ -266,6 +266,21 @@ describe("worker command line", () => {
     expect(JSON.parse(env["CLAUDE_DELEGATE_OWNER_ENV"]!)["CANON_SUBAGENT"]).toBeNull();
     // a resumed worker has the same session id, so the same name
     expect(workerName("0f3c9a1e-2b4d-4c6e-8f00-123456789abc")).toBe("delegate-0f3c9a1e");
+  });
+
+  it("BR-9: with -n the worker's canon name is that name, so the owner can delegate a change to it before it starts; a name canon refuses is a usage error and starts nothing", () => {
+    const s = setup();
+    expect(s.go(["-n", "gate-fix", "do x"]).code).toBe(0);
+    const { env } = s.fake.read();
+    expect(env["CANON_SUBAGENT"]).toBe("gate-fix");
+    expect(JSON.parse(env["CLAUDE_DELEGATE_OWNER_ENV"]!)["CANON_SUBAGENT"]).toBeNull();
+    expect(workerName("0f3c9a1e-2b4d-4c6e-8f00-123456789abc", "gate-fix")).toBe("gate-fix");
+
+    const bad = setup();
+    const r = bad.go(["-n", "gate fix", "do x"]);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('-n "gate fix"');
+    expect(bad.fake.called()).toBe(false);
   });
 
   it("BR-10: the default command line, with a fresh session id and the prompt after --", () => {
