@@ -124,6 +124,8 @@ export interface RunRequest {
   reportTo?: string | undefined;
   resume?: string | undefined;
   cwd?: string | undefined;
+  /** BR-23: why this profile fits the task; checked against its description, never passed to the worker. */
+  why?: string | undefined;
 }
 
 export function permissionMode(cfg: Config, p: Profile): string {

@@ -69,6 +69,9 @@ function profileLine([name, p]: [string, Profile]): string {
   const parts = isSubscription(p) ? ["subscription"] : [];
   if (p.model !== undefined) parts.push(`model ${p.model}`);
   if (p.effort !== undefined) parts.push(`effort ${p.effort}`);
+  // reason: BR-13, these two decide how the profile is dispatched, so they belong in its line.
+  if (p.max_concurrent !== undefined) parts.push(`at most ${p.max_concurrent} at once`);
+  if (p.requires_reason === true) parts.push(`needs --why`);
   const source = parts.join(", ");
   return `- ${name} (${source})${p.description === undefined ? "" : `: ${p.description}`}`;
 }
@@ -81,15 +84,21 @@ function sessionText(s: State, webFetchOpen: boolean): string | null {
       return null;
     case "worker":
       return `You are a delegated worker (delegate, profile ${s.profile}) started by another Claude session. Do the task yourself: the Agent tool${except} and further delegation are refused in this session.`;
-    case "routed":
+    case "routed": {
+      const needsWhy = s.profiles.some(([, p]) => p.requires_reason === true);
+      const limited = s.profiles.some(([, p]) => p.max_concurrent !== undefined);
       return (
         "This project routes subagent work through the delegate skill (headless claude -p workers on the source each profile names: " +
         `a third-party provider or the owner's own subscription; config .claude/delegate.local.json): the Agent tool is blocked${except}. ` +
         "Load the delegate skill before dispatching work. Profiles:\n" +
         s.profiles.map(profileLine).join("\n") +
         `\ndefault: ${s.default ?? "none"}. For each task pick the profile whose description fits it and pass it as -p <name> to delegate run; ` +
-        `if no description fits, use the default (no -p needed). Check the config with: ${CHECK_CMD}`
+        `if no description fits, use the default (no -p needed).` +
+        (needsWhy ? ` A profile marked needs --why is dispatched with --why "<reason>", quoting the part of its description that fits the task.` : "") +
+        (limited ? ` A profile marked at most N at once lets only that many workers run; a further delegate run waits in a queue for a free slot, and delegate ps lists both.` : "") +
+        ` Check the config with: ${CHECK_CMD}`
       );
+    }
     case "broken":
       return `delegate: this project's config has problems, and the Agent tool stays blocked until they are fixed${except}:\n${s.problems}\nCheck with: ${CHECK_CMD}`;
   }

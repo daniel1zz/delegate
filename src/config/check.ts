@@ -20,7 +20,8 @@ export function check(root: string, io: Output): number {
     const p = cfg.profiles[name]!;
     const model = `model=${isSubscription(p) ? (p.model ?? "default") : p.model}`;
     const effort = p.effort === undefined ? "" : `\teffort=${p.effort}`;
-    const source = `${model}${effort}\t${isSubscription(p) ? "subscription" : `base_url=${p.base_url}`}`;
+    const limits = `${p.max_concurrent === undefined ? "" : `\tmax_concurrent=${p.max_concurrent}`}${p.requires_reason === true ? "\trequires_reason" : ""}`;
+    const source = `${model}${effort}\t${isSubscription(p) ? "subscription" : `base_url=${p.base_url}`}${limits}`;
     const desc = p.description === undefined ? "" : `\tdescription=${p.description}`;
     io.out(`${name === cfg.default ? "* " : "  "}${name}\t${source}${desc}`);
   }

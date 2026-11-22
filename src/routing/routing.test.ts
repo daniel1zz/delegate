@@ -219,3 +219,23 @@ describe("session-start", () => {
     expect(w).not.toContain("web-fetch");
   });
 });
+
+describe("session-start profile limits", () => {
+  it("BR-13: at most N at once and needs --why are marked on the profile line, with what they mean", () => {
+    const p = project(mutated((c) => (c["profiles"].sub = { subscription: true, description: "hard design work", requires_reason: true, max_concurrent: 3 })));
+    const out = hook("session-start", p.root, p.home).stdout;
+    expect(out).toContain("- sub (subscription, at most 3 at once, needs --why): hard design work");
+    expect(out).toContain('--why "<reason>"');
+    expect(out).toContain("queue");
+
+    const both = project(
+      mutated((c) => (c["profiles"].sub = { subscription: true, model: "opus", effort: "max", max_concurrent: 2, requires_reason: true, description: "hard design work" })),
+    );
+    expect(hook("session-start", both.root, both.home).stdout).toContain("- sub (subscription, model opus, effort max, at most 2 at once, needs --why): hard design work");
+
+    const plain = project(mutated((c) => (c["profiles"].sub = { subscription: true, description: "hard design work" })));
+    const plainOut = hook("session-start", plain.root, plain.home).stdout;
+    expect(plainOut).not.toContain("at most");
+    expect(plainOut).not.toContain("needs --why");
+  });
+});

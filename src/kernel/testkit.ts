@@ -1,6 +1,6 @@
 // Test helpers: drive the real CLI entry point in throwaway directories.
 // Never touches the real ~/.claude: every run gets HOME set to a temporary directory.
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 export const MAIN = new URL("../cli/main.ts", import.meta.url).pathname;
@@ -58,6 +58,32 @@ export function cli(args: string[], opts: RunOptions): RunResult {
     stderr: "pipe",
   });
   return { code: r.exitCode ?? -1, stdout: r.stdout.toString(), stderr: r.stderr.toString() };
+}
+
+/** Starts a `delegate` command without waiting for it, so a test can drive several at once. */
+export function startCli(args: string[], opts: RunOptions) {
+  const proc = Bun.spawn([process.execPath, MAIN, ...args], {
+    cwd: opts.cwd,
+    env: { ...baseEnv(opts.home), ...opts.env },
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const done = (async (): Promise<RunResult> => {
+    const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+    return { code, stdout, stderr };
+  })();
+  return { proc, done };
+}
+
+/** Waits until cond() holds, polling; throws with what was awaited when it does not hold within ms. */
+export async function waitFor(cond: () => boolean, what: string, ms = 20_000): Promise<void> {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (cond()) return;
+    await Bun.sleep(10);
+  }
+  throw new Error(`timed out waiting for ${what}`);
 }
 
 export function sh(cwd: string, cmd: string[], home: string): string {
@@ -120,11 +146,25 @@ export interface WorkerRecord {
  * A stand-in for the `claude` binary: records what it was started with into a JSON file,
  * prints FAKE_CLAUDE_STDOUT (default {"result":"ok"}) and exits with FAKE_CLAUDE_EXIT, or kills
  * itself with FAKE_CLAUDE_SIGNAL. With FAKE_CLAUDE_WAIT it waits until signalled and records the
- * signal's name (see signalled()) or for 60 s, whichever comes first. No model request is ever sent.
+ * signal's name (see signalled()) or for 60 s, whichever comes first. With FAKE_CLAUDE_RELEASE it
+ * stays alive until that file exists (so a test decides when each worker ends), then exits with
+ * FAKE_CLAUDE_EXIT. Every invocation also gets its own record under runs/ and a marker under
+ * alive/ while it runs. No model request is ever sent.
  */
-export function fakeClaude(): { path: string; read(): WorkerRecord; called(): boolean; signalled(): string | null; pid(): number | null } {
+export function fakeClaude(): {
+  path: string;
+  read(): WorkerRecord;
+  called(): boolean;
+  signalled(): string | null;
+  pid(): number | null;
+  runs(): WorkerRecord[];
+  count(): number;
+  alive(): number;
+} {
   const dir = tmp("fake-claude-");
   const log = join(dir, "record.json");
+  const runsDir = `${log}.runs`;
+  const aliveDir = `${log}.alive`;
   const bin = join(dir, "bin");
   mkdirSync(bin);
   const script = join(bin, "claude");
@@ -132,6 +172,7 @@ export function fakeClaude(): { path: string; read(): WorkerRecord; called(): bo
     script,
     `#!${process.execPath}
 const fs = require("node:fs");
+const LOG = ${JSON.stringify(log)};
 const argv = process.argv.slice(2);
 const i = argv.indexOf("--settings");
 const settingsPath = i >= 0 ? argv[i + 1] : null;
@@ -141,14 +182,37 @@ const record = {
   settingsMode: settingsPath ? (fs.statSync(settingsPath).mode & 0o777).toString(8) : null,
   stdin: fs.readFileSync(0, "utf8"),
 };
-fs.writeFileSync(${JSON.stringify(log)} + ".pid", String(process.pid));
-fs.writeFileSync(${JSON.stringify(log)}, JSON.stringify(record));
-if (process.env.FAKE_CLAUDE_WAIT) {
+const writeAtomic = (path, text) => {
+  fs.writeFileSync(path + "." + process.pid + ".tmp", text);
+  fs.renameSync(path + "." + process.pid + ".tmp", path);
+};
+fs.writeFileSync(LOG + ".pid", String(process.pid));
+writeAtomic(LOG, JSON.stringify(record));
+fs.mkdirSync(LOG + ".runs", { recursive: true });
+writeAtomic(LOG + ".runs/" + process.pid + ".json", JSON.stringify(record));
+fs.mkdirSync(LOG + ".alive", { recursive: true });
+const aliveMarker = LOG + ".alive/" + process.pid;
+fs.writeFileSync(aliveMarker, "");
+process.on("exit", () => { try { fs.rmSync(aliveMarker, { force: true }); } catch {} });
+const finish = () => {
+  process.stdout.write(process.env.FAKE_CLAUDE_STDOUT ?? '{"result":"ok"}');
+  process.exit(Number(process.env.FAKE_CLAUDE_EXIT ?? 0));
+};
+const watchSignals = () => {
+  for (const [sig, n] of [["SIGINT", 2], ["SIGTERM", 15], ["SIGHUP", 1], ["SIGQUIT", 3]]) {
+    process.on(sig, () => { fs.writeFileSync(LOG + ".signal", sig); process.exit(128 + n); });
+  }
+};
+if (process.env.FAKE_CLAUDE_RELEASE) {
   // reason: a test runner killed with SIGKILL cannot kill this process, so it ends itself (exit 99) after at most 60 s
   setTimeout(() => process.exit(99), 60000);
-  for (const [sig, n] of [["SIGINT", 2], ["SIGTERM", 15], ["SIGHUP", 1], ["SIGQUIT", 3]]) {
-    process.on(sig, () => { fs.writeFileSync(${JSON.stringify(log)} + ".signal", sig); process.exit(128 + n); });
-  }
+  watchSignals();
+  const t = setInterval(() => {
+    if (fs.existsSync(process.env.FAKE_CLAUDE_RELEASE)) { clearInterval(t); finish(); }
+  }, 20);
+} else if (process.env.FAKE_CLAUDE_WAIT) {
+  setTimeout(() => process.exit(99), 60000);
+  watchSignals();
   setInterval(() => {}, 1000);
 } else {
 if (process.env.FAKE_CLAUDE_TRANSCRIPT_DIR) {
@@ -158,18 +222,41 @@ if (process.env.FAKE_CLAUDE_TRANSCRIPT_DIR) {
   fs.appendFileSync(process.env.FAKE_CLAUDE_TRANSCRIPT_DIR + "/" + argv[si + 1] + ".jsonl", process.env.FAKE_CLAUDE_TRANSCRIPT ?? "");
 }
 if (process.env.FAKE_CLAUDE_SIGNAL) process.kill(process.pid, process.env.FAKE_CLAUDE_SIGNAL);
-process.stdout.write(process.env.FAKE_CLAUDE_STDOUT ?? '{"result":"ok"}');
-process.exit(Number(process.env.FAKE_CLAUDE_EXIT ?? 0));
+finish();
 }
 `,
     { mode: 0o755 },
   );
+  const runs = () =>
+    existsSync(runsDir)
+      ? readdirSync(runsDir)
+          .filter((f) => f.endsWith(".json"))
+          .map((f) => JSON.parse(readFileSync(join(runsDir, f), "utf8")) as WorkerRecord)
+      : [];
+  const alive = () => {
+    if (!existsSync(aliveDir)) return 0;
+    let n = 0;
+    for (const f of readdirSync(aliveDir)) {
+      const pid = Number(f);
+      try {
+        process.kill(pid, 0);
+        n++;
+      } catch {
+        // reason: the marker survives a SIGKILL of the fake; a pid that is gone is not running.
+        rmSync(join(aliveDir, f), { force: true });
+      }
+    }
+    return n;
+  };
   return {
     path: `${bin}:${process.env["PATH"] ?? ""}`,
     read: () => JSON.parse(readFileSync(log, "utf8")) as WorkerRecord,
     called: () => existsSync(log),
     signalled: () => (existsSync(`${log}.signal`) ? readFileSync(`${log}.signal`, "utf8") : null),
     pid: () => (existsSync(`${log}.pid`) ? Number(readFileSync(`${log}.pid`, "utf8")) : null),
+    runs,
+    count: () => runs().length,
+    alive,
   };
 }
 

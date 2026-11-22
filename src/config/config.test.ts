@@ -292,3 +292,57 @@ describe("delegate init", () => {
     expect(existsSync(join(dir, CONFIG_REL))).toBe(true);
   });
 });
+
+describe("profile limits", () => {
+  const withSub = (sub: Record<string, unknown>) => {
+    const { root, home } = repo();
+    const c = structuredClone(goodConfig) as Record<string, any>;
+    c["profiles"].sub = sub;
+    configure(root, home, c);
+    return { root, home };
+  };
+  const check = (sub: Record<string, unknown>) => {
+    const { root, home } = withSub(sub);
+    return cli(["check"], { cwd: root, home });
+  };
+
+  it("BR-4: max_concurrent and requires_reason are listed on the profile line", () => {
+    const r = check({ subscription: true, requires_reason: true, max_concurrent: 3, description: "hard design work" });
+    expect(r.code).toBe(0);
+    expect(r.stdout).toContain("  sub\tmodel=default\tsubscription\tmax_concurrent=3\trequires_reason\tdescription=hard design work\n");
+
+    const off = check({ subscription: true, requires_reason: false, description: "hard design work" });
+    expect(off.stdout).toContain("  sub\tmodel=default\tsubscription\tdescription=hard design work\n");
+    expect(off.stdout).not.toContain("requires_reason");
+  });
+
+  it("BR-4: requires_reason must be a boolean and needs a description --why can quote", () => {
+    for (const bad of ["yes", 1]) {
+      const r = check({ subscription: true, requires_reason: bad });
+      expect(r.code).toBe(3);
+      expect(r.stderr).toContain("requires_reason");
+    }
+    const missing = check({ subscription: true, requires_reason: true });
+    expect(missing.code).toBe(3);
+    expect(missing.stderr).toContain("requires_reason");
+    expect(missing.stderr).toContain("description");
+
+    for (const d of ["。", ", ;"]) {
+      const r = check({ subscription: true, requires_reason: true, description: d });
+      expect(r.code).toBe(3);
+      expect(r.stderr).toContain("requires_reason");
+      expect(r.stderr).toContain("description");
+      // reason: BR-4, a description with no segment is fine until requires_reason asks for one.
+      expect(check({ subscription: true, description: d }).code).toBe(0);
+    }
+  });
+
+  it("BR-4: max_concurrent must be a positive integer", () => {
+    for (const bad of [0, -1, 2.5, "3"]) {
+      const r = check({ subscription: true, max_concurrent: bad });
+      expect(r.code).toBe(3);
+      expect(r.stderr).toContain("max_concurrent");
+    }
+    expect(check({ subscription: true, max_concurrent: 1 }).code).toBe(0);
+  });
+});

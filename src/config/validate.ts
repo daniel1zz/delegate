@@ -15,6 +15,35 @@ interface ProfileCommon {
   permission_mode?: string;
   env?: Record<string, string | number>;
   extra_args?: string[];
+  /** BR-23: `delegate run` must pass --why quoting a segment of description. */
+  requires_reason?: boolean;
+  /** BR-24: how many workers of this profile may run at once in one project. */
+  max_concurrent?: number;
+}
+
+/**
+ * The segments of a description (BR-4, BR-23): cut at 。！？；，、;,!? and at "." followed by
+ * whitespace or the end, trim each, drop the empty ones. Requires_reason needs at least one.
+ */
+export function descriptionSegments(description: string): string[] {
+  const out: string[] = [];
+  let current = "";
+  for (let i = 0; i < description.length; i++) {
+    const ch = description[i]!;
+    if ("。！？；，、;,!?".includes(ch)) {
+      out.push(current);
+      current = "";
+      continue;
+    }
+    if (ch === "." && (i + 1 === description.length || /\s/.test(description[i + 1]!))) {
+      out.push(current);
+      current = "";
+      continue;
+    }
+    current += ch;
+  }
+  out.push(current);
+  return out.map((s) => s.trim()).filter((s) => s !== "");
 }
 
 /** A profile on a third-party Anthropic-compatible provider (BR-4, BR-9). */
@@ -89,6 +118,18 @@ function profileProblems(name: string, p: unknown): string[] {
   const t = p["timeout_ms"];
   if (t !== undefined && !(typeof t === "number" && Number.isInteger(t) && t > 0)) {
     out.push(`${at}: "timeout_ms" must be a positive integer`);
+  }
+  const requires = p["requires_reason"];
+  if (requires !== undefined && typeof requires !== "boolean") {
+    out.push(`${at}: "requires_reason" must be true or false`);
+  }
+  if (requires === true && (typeof d !== "string" || descriptionSegments(d).length === 0)) {
+    // reason: BR-4 / BR-23, --why has to quote a segment, so there must be a description that yields one.
+    out.push(`${at}: "requires_reason": true needs a "description" that --why can quote (at least one segment)`);
+  }
+  const max = p["max_concurrent"];
+  if (max !== undefined && !(typeof max === "number" && Number.isInteger(max) && max > 0)) {
+    out.push(`${at}: "max_concurrent" must be a positive integer`);
   }
   if (p["permission_mode"] !== undefined && !isNonEmptyString(p["permission_mode"])) {
     out.push(`${at}: "permission_mode" must be a non-empty string`);

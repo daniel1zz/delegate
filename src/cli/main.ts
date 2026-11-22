@@ -3,6 +3,7 @@ import { check } from "../config/check.ts";
 import { init } from "../config/init.ts";
 import { projectRoot } from "../config/locate.ts";
 import { asOwner } from "../dispatch/as-owner.ts";
+import { ps } from "../dispatch/ps.ts";
 import { refuseNested, run } from "../dispatch/run.ts";
 import { install } from "../install/install.ts";
 import { HOOK_EVENTS, type HookEvent, hook } from "../routing/hook.ts";
@@ -44,6 +45,13 @@ const commands: Record<string, Command> = {
     spec: { options: [project], positionals: 0 },
     run: (p, ctx) => check(projectRoot(p.values["project"], ctx.env, ctx.cwd), ctx.io),
   },
+  ps: {
+    summary: "list this project's running and waiting workers with their profile, session and reason",
+    usage: "delegate ps [--project DIR]",
+    // reason: BR-25, ps reads no config, so it skips the git guard and validation that check and run do.
+    spec: { options: [project], positionals: 0 },
+    run: (p, ctx) => ps(projectRoot(p.values["project"], ctx.env, ctx.cwd), ctx.env, ctx.io),
+  },
   run: {
     summary: "run one task in a claude -p worker on the project's configured provider",
     usage: [
@@ -55,6 +63,8 @@ const commands: Record<string, Command> = {
       "  -w, --worktree NAME    let claude create a git worktree named NAME for the worker",
       "  -r, --report-to NAME   your own session name; the worker may SendMessage it when blocked",
       "      --resume ID        continue an earlier worker session",
+      "      --why TEXT         why this profile fits the task; required by a profile with requires_reason,",
+      "                         and it must quote a segment of that profile's description",
       "      --project DIR      project root holding .claude/delegate.local.json",
       "",
       "A prompt of \"-\" is read from stdin. The worker's JSON result goes to stdout; the",
@@ -69,6 +79,7 @@ const commands: Record<string, Command> = {
         valued("worktree", "-w", "--worktree"),
         valued("reportTo", "-r", "--report-to"),
         valued("resume", "--resume"),
+        valued("why", "--why"),
       ],
       positionals: 1,
       positionalHint: "quote the prompt",
@@ -81,7 +92,7 @@ const commands: Record<string, Command> = {
       const v = p.values;
       return run(
         projectRoot(v["project"], ctx.env, ctx.cwd),
-        { prompt, profile: v["profile"], name: v["name"], cwd: v["cwd"], worktree: v["worktree"], reportTo: v["reportTo"], resume: v["resume"] },
+        { prompt, profile: v["profile"], name: v["name"], cwd: v["cwd"], worktree: v["worktree"], reportTo: v["reportTo"], resume: v["resume"], why: v["why"] },
         ctx,
       );
     },

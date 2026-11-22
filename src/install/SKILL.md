@@ -62,7 +62,20 @@ Below, `delegate` means `~/.claude/skills/delegate/bin/delegate`.
 
 Options of `delegate run`: `-p/--profile`, `-n/--name`, `-C/--cwd`, `-w/--worktree`,
 `-r/--report-to` (your session name; not claude's resume flag), `--resume <session id>`,
-`--project <dir>`. `delegate run --help` lists them.
+`--why <reason>`, `--project <dir>`. `delegate run --help` lists them.
+
+A profile marked `needs --why` (config `requires_reason: true`) only starts when you pass
+`--why "<reason>"` and the reason contains one of the parts of that profile's description
+verbatim, cut at punctuation (for example `--why "hard design: C-27"` for the description
+`hard design, tricky debugging`). The session-start note prints the description; copy the
+part that fits the task. A missing or non-quoting reason exits 2 and nothing is started;
+the reason is printed as `delegate: why=...` and listed by `delegate ps`.
+
+A profile marked `at most N at once` (config `max_concurrent:`) starts at most N workers
+in this project; a further `delegate run` prints `delegate: waiting: profile=...` and waits
+for a slot, first come first served. It is normal for a queued run to sit there until a
+worker ends; let it wait rather than starting a duplicate. `delegate ps` lists this
+project's running and waiting runs (profile, `-n` name, session id, pids, since, reason).
 
 ## Talking to a running worker
 
@@ -111,7 +124,8 @@ stderr starts with `delegate: profile=… model=… mode=… session=…`. Spot-
 (diff, test output) before relying on them; the worker's summary is not proof.
 
 Exit codes: 0 ok · 1 refused (nested, config not gitignored or tracked) · 2 usage ·
-3 config/profile missing or incomplete · 4 environment · 5 already exists ·
+3 config/profile missing or incomplete · 4 environment · 5 conflict (already exists, or
+that session is already running or waiting in this project) ·
 70 delegate bug · other = the worker's or the `as-owner` command's own exit code.
 
 ## Config: `<project>/.claude/delegate.local.json`
@@ -145,7 +159,9 @@ worktrees do not have the file; `delegate` reads it from the main checkout.
     "sub": {
       "subscription": true,
       "description": "hard design, tricky debugging, reviews that need the strongest model",
-      "model": "opus"
+      "model": "opus",
+      "requires_reason": true,
+      "max_concurrent": 2
     }
   }
 }
@@ -157,6 +173,8 @@ worktrees do not have the file; `delegate` reads it from the main checkout.
 | `permission_mode` | no | worker permission mode for all profiles; default `bypassPermissions` |
 | `route_agent_tool` | no | `false` (the boolean) keeps the Agent tool usable alongside `delegate` |
 | `description` | no | one line: what tasks this profile is for; shown to the main agent so it can pick |
+| `requires_reason` | no | `true`: `delegate run` must pass `--why` quoting a part of `description`; needs a description that splits into at least one segment |
+| `max_concurrent` | no | positive integer: at most this many workers of this profile run at once in this project; further runs wait in a queue, first come first served |
 | `subscription` | no | `true`: the worker uses the owner's own subscription login; no `base_url`/`api_key`/`auth_header` allowed |
 | `base_url` | third-party: yes | provider's Anthropic-compatible endpoint → `ANTHROPIC_BASE_URL` |
 | `api_key` | third-party: yes | sent as `Authorization: Bearer` (`ANTHROPIC_AUTH_TOKEN`) |
