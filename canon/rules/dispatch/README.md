@@ -6,7 +6,7 @@
 
 - **派活**：`delegate run` 把一个任务（prompt）交给一个新的或继续的 worker 会话。
 - **worker**：`delegate run` 启动的 `claude -p` 进程，它的模型请求发到所选 profile 的 provider。
-- **名额**：一个 profile 写了 `max_concurrent` 时，同一项目（BR-3 的项目根）里同时能运行的这个 profile 的 worker 数。正在运行的 `delegate run` 占一个名额，worker 退出、`delegate run` 结束或它的进程已经不在时释放。
+- **名额**：一个 profile 写了 `max_concurrent` 时，同一项目（BR-3 的项目根）里同时能运行的这个 profile 的 worker 数。什么时候占上、什么时候释放按 BR-24。
 - **继承的登录信息**：调用 `delegate` 的进程环境里本来就有的 `ANTHROPIC_*` key、token、地址，以及让 Claude Code 改走 Bedrock、Vertex、Foundry 的开关。
 
 ## 业务

@@ -23,7 +23,7 @@ business: 配置校验
 | `profiles.<名>.models` | 否 | 对象，`opus`、`sonnet`、`haiku`、`subagent` 的值是非空字符串 |
 | `profiles.<名>.effort` | 否；订阅和第三方 profile 都可以写 | `low`、`medium`、`high`、`xhigh`、`max` 之一 |
 | `profiles.<名>.timeout_ms` | 否 | 正整数 |
-| `profiles.<名>.requires_reason` | 否 | 布尔值；`true` 时这个 profile 必须写 `description`（派活理由要引用它，BR-23、D-4） |
+| `profiles.<名>.requires_reason` | 否 | 布尔值；`true` 时这个 profile 必须写 `description`，而且按 BR-23 第 3 条切段后至少有一段（派活理由要引用它，BR-23、D-4） |
 | `profiles.<名>.max_concurrent` | 否 | 正整数，同一项目里这个 profile 同时最多运行几个 worker（BR-24、D-4） |
 | `profiles.<名>.permission_mode` | 否 | 字符串 |
 | `profiles.<名>.env` | 否 | 对象，值是字符串或数字 |
@@ -48,4 +48,5 @@ business: 配置校验
 - `sub` 写 `"requires_reason": true, "max_concurrent": 3` 和 description `hard design work` → 那行是 `  sub\tmodel=default\tsubscription\tmax_concurrent=3\trequires_reason\tdescription=hard design work`，退出码 0；`requires_reason: false` → 那行没有 `requires_reason`
 - `requires_reason: "yes"` 或 `1` → stderr 指出 `requires_reason`，退出码 3
 - `requires_reason: true` 但没写 `description` → stderr 指出 `requires_reason` 和 `description`，退出码 3
+- `requires_reason: true`，description 是 `。`或 `, ;`（切不出任何一段）→ stderr 指出 `requires_reason` 和 `description`，退出码 3；同样的 description 但没写 `requires_reason` → 合格
 - `max_concurrent` 是 `0`、`-1`、`2.5` 或 `"3"` → stderr 指出 `max_concurrent`，退出码 3；`max_concurrent: 1` → 合格
