@@ -2,6 +2,10 @@
 
 项目配置：模板、生成、校验、git 忽略
 
+## 业务
+
+- **配置校验**：项目配置里每个字段的要求，以及 `delegate check` 怎样校验、怎样列出 profile（BR-4）。
+
 ## 术语
 
 - **项目配置**：`<项目根>/.claude/delegate.local.json`，含 provider 的地址、key 和模型；只在本机，不进 git。
