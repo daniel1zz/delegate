@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { chmodSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CONFIG_REL, cli, configure, fakeClaude, goodConfig, killQuietly, repo, sh, startCli, tmp, waitFor, writeJson } from "../kernel/testkit.ts";
+import { projectRecordsDir } from "./runs.ts";
 
 type Cfg = Record<string, any>;
 
@@ -425,4 +426,92 @@ describe("max_concurrent", () => {
     expect(r.stderr).toContain("runs");
     expect(fake.called()).toBe(false);
   });
+
+  it("BR-24: a record write failing after the worker started stops and waits for it, then exits 4 and frees the slot", async () => {
+    const s = setup((c) => (c["profiles"].sub.max_concurrent = 1));
+    const freshTmp = tmp("tmpdir-");
+    const run = startCli(["run", "-p", "sub", "x"], {
+      cwd: s.root,
+      home: s.home,
+      // reason: the post-spawn write failure is otherwise only reachable through a real I/O failure
+      env: { PATH: s.fake.path, FAKE_CLAUDE_RELEASE: join(tmp(), "never"), TMPDIR: freshTmp, DELEGATE_TEST_FAIL_RECORD_WRITE_AFTER_SPAWN: "1" },
+    });
+    const d = await run.done;
+    expect(d.code).toBe(4);
+    expect(d.stderr).toContain("runs");
+    // reason: a leaked worker would boot and wait for its release file; the delegate must have stopped it before exiting
+    await Bun.sleep(400);
+    expect(s.fake.alive()).toBe(0);
+    expect(s.ps().stdout).toBe("");
+    expect(readdirSync(freshTmp)).toEqual([]);
+
+    const next = s.start(["-p", "sub", "x"]);
+    try {
+      await waitFor(() => s.fake.alive() === 1, "the next run to start without waiting");
+      next.release();
+      const n = await next.done;
+      expect(n.code).toBe(0);
+      expect(n.stderr).not.toContain("waiting");
+    } finally {
+      await releaseAll([next]);
+    }
+  }, 20_000);
+
+  it("BR-24: a lock file left by a killed run does not delay the next run", async () => {
+    const s = setup((c) => (c["profiles"].sub.max_concurrent = 1));
+    const dir = projectRecordsDir(s.root, { HOME: s.home });
+    mkdirSync(dir, { recursive: true });
+    // reason: a delegation killed while holding the lock leaves this file; the kernel lock must not need a takeover delay.
+    writeFileSync(join(dir, ".lock"), "");
+    const run = s.start(["-p", "sub", "x"]);
+    try {
+      await waitFor(() => s.fake.alive() === 1, "the worker to start at once", 1500);
+      run.release();
+      expect((await run.done).code).toBe(0);
+    } finally {
+      await releaseAll([run]);
+    }
+  }, 20_000);
+
+  it("BR-24: four runs racing past a dead run's record and lock never hold more than one slot", async () => {
+    const s = setup((c) => (c["profiles"].sub.max_concurrent = 1));
+    const dead = Bun.spawn(["sleep", "60"], { stdout: "ignore", stderr: "ignore" });
+    const deadPid = dead.pid;
+    killQuietly(deadPid);
+    await dead.exited;
+    const dir = projectRecordsDir(s.root, { HOME: s.home });
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, ".lock"), "");
+    writeFileSync(
+      join(dir, `${deadPid}-left.json`),
+      JSON.stringify({
+        id: `${deadPid}-left`,
+        profile: "sub",
+        name: null,
+        session: "left-over",
+        pid: deadPid,
+        pidStart: null,
+        workerPid: null,
+        workerPidStart: null,
+        state: "running",
+        since: "2026-11-22T00:00:00Z",
+        seq: 1,
+        why: null,
+      }),
+    );
+    const runs = [s.start(["-p", "sub", "x"]), s.start(["-p", "sub", "x"]), s.start(["-p", "sub", "x"]), s.start(["-p", "sub", "x"])];
+    try {
+      await waitFor(() => s.fake.alive() === 1, "one worker to start");
+      let max = 0;
+      const end = Date.now() + 800;
+      while (Date.now() < end) {
+        max = Math.max(max, s.fake.alive());
+        await Bun.sleep(10);
+      }
+      expect(max).toBe(1);
+      expect(await releaseAll(runs)).toEqual([0, 0, 0, 0]);
+    } finally {
+      await releaseAll(runs);
+    }
+  }, 20_000);
 });

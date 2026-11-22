@@ -73,8 +73,9 @@ export async function run(root: string, req: RunRequest, ctx: { env: Env; cwd: s
     const offset = session.resumed ? sizeOf(findTranscript(ctx.env, workDir, session.id)) : 0;
     ctx.io.err(`delegate: profile=${name} model=${profile.model ?? "default"} mode=${mode} session=${session.id}`);
     if (why !== undefined) ctx.io.err(`delegate: why=${why}`);
+    let worker: Child;
     try {
-      child = Bun.spawn([claude, ...workerArgs(req, profile, mode, settings, session)], {
+      worker = Bun.spawn([claude, ...workerArgs(req, profile, mode, settings, session)], {
         cwd: workDir,
         env: workerEnv(ctx.env, provider, name, strippedVariables(profile), workerName(session.id, req.name)),
         stdin: "ignore",
@@ -86,9 +87,18 @@ export async function run(root: string, req: RunRequest, ctx: { env: Env; cwd: s
       // reason: BR-24, a worker that cannot start releases the slot and the settings file and is an environment error.
       fail(Exit.env, `cannot start claude: ${e instanceof Error ? e.message : String(e)}`);
     }
-    handle.markSpawned(child.pid);
-    const [code, stdout] = await Promise.all([child.exited, new Response(child.stdout).text()]);
-    const sig = child.signalCode;
+    child = worker;
+    try {
+      handle.markSpawned(worker.pid);
+    } catch (e) {
+      // reason: BR-24, a started worker that cannot be recorded would escape the quota and BR-26;
+      // stop it and wait for it before failing, so no worker runs without a record.
+      worker.kill("SIGKILL");
+      await worker.exited;
+      throw e;
+    }
+    const [code, stdout] = await Promise.all([worker.exited, new Response(worker.stdout).text()]);
+    const sig = worker.signalCode;
     emitStdout(stdout, ctx, workDir, session.id, offset);
     if (sig === null || sig === undefined) return code;
     return 128 + (typeof sig === "number" ? sig : constants.signals[sig]);

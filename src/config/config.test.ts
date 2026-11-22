@@ -337,6 +337,17 @@ describe("profile limits", () => {
     }
   });
 
+  it("BR-4: requires_reason needs at least one segment without control characters, or no --why could quote it", () => {
+    const tabOnly = check({ subscription: true, requires_reason: true, description: "hard\tdesign" });
+    expect(tabOnly.code).toBe(3);
+    expect(tabOnly.stderr).toContain("requires_reason");
+    expect(tabOnly.stderr).toContain("description");
+
+    // reason: BR-23, a reason cannot contain TAB, so a clean segment elsewhere is enough.
+    expect(check({ subscription: true, requires_reason: true, description: "hard\tdesign, tricky debugging" }).code).toBe(0);
+    expect(check({ subscription: true, description: "hard\tdesign" }).code).toBe(0);
+  });
+
   it("BR-4: max_concurrent must be a positive integer", () => {
     for (const bad of [0, -1, 2.5, "3"]) {
       const r = check({ subscription: true, max_concurrent: bad });

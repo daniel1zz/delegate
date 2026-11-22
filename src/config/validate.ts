@@ -46,6 +46,12 @@ export function descriptionSegments(description: string): string[] {
   return out.map((s) => s.trim()).filter((s) => s !== "");
 }
 
+/** BR-23 rejects these in --why, so a segment holding one can never be quoted. */
+export const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+
+/** The description segments a --why could quote (BR-4, BR-23). */
+export const quotableSegments = (description: string): string[] => descriptionSegments(description).filter((s) => !CONTROL_CHARS.test(s));
+
 /** A profile on a third-party Anthropic-compatible provider (BR-4, BR-9). */
 export interface ProviderProfile extends ProfileCommon {
   subscription?: false;
@@ -123,9 +129,10 @@ function profileProblems(name: string, p: unknown): string[] {
   if (requires !== undefined && typeof requires !== "boolean") {
     out.push(`${at}: "requires_reason" must be true or false`);
   }
-  if (requires === true && (typeof d !== "string" || descriptionSegments(d).length === 0)) {
-    // reason: BR-4 / BR-23, --why has to quote a segment, so there must be a description that yields one.
-    out.push(`${at}: "requires_reason": true needs a "description" that --why can quote (at least one segment)`);
+  if (requires === true && (typeof d !== "string" || quotableSegments(d).length === 0)) {
+    // reason: BR-4 / BR-23, --why has to quote a segment and cannot hold control characters,
+    // so at least one segment must be free of them.
+    out.push(`${at}: "requires_reason": true needs a "description" that --why can quote (at least one segment without control characters)`);
   }
   const max = p["max_concurrent"];
   if (max !== undefined && !(typeof max === "number" && Number.isInteger(max) && max > 0)) {

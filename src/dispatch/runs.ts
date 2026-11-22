@@ -1,9 +1,10 @@
 // BR-24, BR-25, BR-26: the records of this project's running and waiting `delegate run`s.
 // They live under $HOME (never in the project, D-4), one directory per real project root, and
-// a short-held lock makes the quota, the queue order and the session conflict atomic.
+// a short-held kernel file lock makes the quota, the queue order and the session conflict atomic.
 import { createHash, randomUUID } from "node:crypto";
-import { mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { dlopen, FFIType, read } from "bun:ffi";
 import { DelegateError, Exit, fail } from "../kernel/errors.ts";
 import type { Output } from "../kernel/io.ts";
 import type { Env } from "./worker.ts";
@@ -168,86 +169,83 @@ export function liveRecords(dir: string): RunRecord[] {
   return out;
 }
 
-interface Holder {
-  pid: number;
-  pidStart: string | null;
-}
-
-function readHolder(path: string): Holder | null {
-  try {
-    const raw = JSON.parse(readFileSync(path, "utf8")) as Partial<Holder>;
-    return typeof raw.pid === "number" ? { pid: raw.pid, pidStart: typeof raw.pidStart === "string" ? raw.pidStart : null } : null;
-  } catch {
-    return null;
-  }
-}
-
 const LOCK = ".lock";
-const TAKEOVER = ".takeover";
+const LOCK_EX = 2;
+const LOCK_NB = 4;
+const LOCK_UN = 8;
+// reason: flock reports a held lock as EWOULDBLOCK, 35 on macOS and EAGAIN 11 on Linux;
+// a signal interrupting the call (EINTR 4) is retried too, the kernel never left the lock held.
+const RETRY = new Set([4, 11, 35]);
+
+interface FlockLib {
+  flock(fd: number, operation: number): number;
+  errno(): number;
+}
+
+let flockLib: FlockLib | null | undefined;
+
+/** The C flock(2) of the platform's libc, loaded once; null when no library provides it. */
+function loadFlock(): FlockLib | null {
+  if (flockLib !== undefined) return flockLib;
+  const candidates: [string, string][] =
+    process.platform === "darwin"
+      ? [["libSystem.B.dylib", "__error"]]
+      : [
+          ["libc.so.6", "__errno_location"],
+          ["libc.so", "__errno_location"],
+          ["libc.musl-x86_64.so.1", "__errno_location"],
+          ["libc.musl-aarch64.so.1", "__errno_location"],
+        ];
+  for (const [library, errnoSymbol] of candidates) {
+    try {
+      const symbols = dlopen(library, {
+        flock: { args: [FFIType.i32, FFIType.i32], returns: FFIType.i32 },
+        [errnoSymbol]: { args: [], returns: FFIType.ptr },
+      }).symbols as Record<string, (...args: number[]) => number>;
+      flockLib = {
+        flock: (fd, operation) => symbols["flock"]!(fd, operation),
+        errno: () => read.i32(symbols[errnoSymbol]!()),
+      };
+      return flockLib;
+    } catch {
+      // reason: try the next libc name; the caller fails loudly when none works (no silent unlocked fallback).
+    }
+  }
+  flockLib = null;
+  return null;
+}
 
 /**
- * Runs fn while holding the project's records lock (mkdir is atomic). The critical sections are
- * tiny: clean the ended records, check the session, assign the rank, decide the slot, write.
- * A holder that is gone is taken over; a second lock directory serializes takeovers so two
- * processes never remove the lock at the same time.
+ * Runs fn while holding the project's records lock, a flock(2) on a plain file. The kernel
+ * releases it when the process ends, even on SIGKILL, so a crashed run can never leave the
+ * lock held and no takeover can race another. The critical sections are tiny: clean the ended
+ * records, check the session, assign the rank, decide the slot, write.
  */
 export async function withLock<T>(dir: string, fn: () => T | Promise<T>): Promise<T> {
-  const lock = join(dir, LOCK);
-  for (;;) {
-    try {
-      mkdirSync(lock);
-      break;
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== "EEXIST") {
-        fail(Exit.env, `cannot lock the run records directory ${dir}: ${message(e)}`);
-      }
+  const lib = loadFlock();
+  if (lib === null) fail(Exit.env, `cannot lock the run records directory ${dir}: this system's libc provides no flock`);
+  const path = join(dir, LOCK);
+  let fd: number;
+  try {
+    fd = openSync(path, "a");
+  } catch (e) {
+    fail(Exit.env, `cannot open the run records lock ${path}: ${message(e)}`);
+  }
+  try {
+    for (;;) {
+      if (lib.flock(fd, LOCK_EX | LOCK_NB) === 0) break;
+      const errno = lib.errno();
+      if (!RETRY.has(errno)) fail(Exit.env, `cannot lock the run records directory ${dir}: flock failed (errno ${errno})`);
+      await sleep(5 + Math.floor(Math.random() * 20));
     }
-    const holder = readHolder(join(lock, "holder.json"));
-    // reason: a lock directory without a holder is one still being created; only an old one is stale.
-    const holderGone = holder === null ? !fresh(lock) : !isAlive(holder.pid, holder.pidStart);
-    if (holderGone) takeOver(dir, lock);
-    await sleep(5 + Math.floor(Math.random() * 20));
-  }
-  try {
-    writeFileSync(join(lock, "holder.json"), JSON.stringify({ pid: process.pid, pidStart: processStart(process.pid) } satisfies Holder));
-  } catch (e) {
-    rmSync(lock, { recursive: true, force: true });
-    fail(Exit.env, `cannot lock the run records directory ${dir}: ${message(e)}`);
-  }
-  try {
-    return await fn();
+    try {
+      return await fn();
+    } finally {
+      lib.flock(fd, LOCK_UN);
+    }
   } finally {
-    rmSync(lock, { recursive: true, force: true });
-  }
-}
-
-function fresh(path: string): boolean {
-  try {
-    return Date.now() - statSync(path).mtimeMs < 5000;
-  } catch {
-    return false;
-  }
-}
-
-/** Removes a dead holder's lock, one takeover at a time. */
-function takeOver(dir: string, lock: string): void {
-  const token = join(dir, TAKEOVER);
-  try {
-    mkdirSync(token);
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== "EEXIST") return;
-    // reason: the takeover token holder can die too; an old one is ignored rather than blocking every run.
-    if (fresh(token)) return;
-    rmSync(token, { recursive: true, force: true });
-    return;
-  }
-  try {
-    const holder = readHolder(join(lock, "holder.json"));
-    const stillGone = holder === null || !isAlive(holder.pid, holder.pidStart);
-    // reason: only the process holding the takeover token removes the lock, so two takeovers cannot interleave.
-    if (stillGone) rmSync(lock, { recursive: true, force: true });
-  } finally {
-    rmSync(token, { recursive: true, force: true });
+    // reason: closing the descriptor releases the kernel lock too, even if LOCK_UN above did not run.
+    closeSync(fd);
   }
 }
 
@@ -339,6 +337,11 @@ export async function engage(o: EngageOptions): Promise<RunHandle> {
 
   return {
     markSpawned(workerPid: number): void {
+      // reason: a test seam; a real write failure here is otherwise unreachable on purpose, and
+      // run() must stop the worker it already started before failing (BR-24).
+      if (o.env["DELEGATE_TEST_FAIL_RECORD_WRITE_AFTER_SPAWN"]) {
+        fail(Exit.env, `cannot write the run record ${recordPath(dir, record.id)}: injected failure (DELEGATE_TEST_FAIL_RECORD_WRITE_AFTER_SPAWN)`);
+      }
       record.workerPid = workerPid;
       record.workerPidStart = processStart(workerPid);
       record.state = "running";
