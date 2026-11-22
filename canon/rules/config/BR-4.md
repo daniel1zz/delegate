@@ -3,6 +3,10 @@ id: BR-4
 title: delegate check 校验每个 profile 并列出它们和描述，不打印 key
 status: active
 business: 配置校验
+links:
+  BR-23: 4bf6cf42eae6b1af
+  BR-24: 7628a2b9e74e73cd
+  D-4: 3eaf17331acca134
 ---
 
 ## 规则

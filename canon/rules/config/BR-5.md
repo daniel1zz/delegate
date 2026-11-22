@@ -3,6 +3,9 @@ id: BR-5
 title: 配置文件没被 git 忽略或已被 git 跟踪时拒绝运行
 status: active
 business: 配置不进 git
+links:
+  BR-6: 4c40e3441d6ca899
+  BR-25: 96ef4db9f5c467fc
 ---
 
 ## 规则
