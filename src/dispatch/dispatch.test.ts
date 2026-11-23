@@ -256,6 +256,15 @@ describe("worker guidance", () => {
 });
 
 describe("worker command line", () => {
+  it("BR-9: the worker carries CANON_WORKER_PROFILE set to the chosen profile, so canon can tell a worker that may design, and the owner record has its parent value", () => {
+    const s = setup();
+    s.go(["do x"]);
+    const { env } = s.fake.read();
+    expect(env["CANON_WORKER_PROFILE"]).toBe(env["CLAUDE_DELEGATE_PROFILE"]);
+    expect(env["CANON_WORKER_PROFILE"]).toBeTruthy();
+    expect(JSON.parse(env["CLAUDE_DELEGATE_OWNER_ENV"]!)["CANON_WORKER_PROFILE"]).toBeNull();
+  });
+
   it("BR-9: without -n the worker carries CANON_SUBAGENT=delegate-<first 8 of its session id>, and the owner record has its parent value", () => {
     const s = setup();
     s.go(["do x"]);

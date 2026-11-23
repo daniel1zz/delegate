@@ -102,7 +102,7 @@ export function workerEnv(
   for (const k of stripped) delete env[k];
   // reason: BR-17, every variable this function sets or deletes is recorded with its parent value,
   // absent meaning null, so as-owner can undo exactly these changes and nothing else.
-  const changed = [...new Set<string>([...stripped, ...Object.keys(provider), "CLAUDE_DELEGATE_CHILD", "CLAUDE_DELEGATE_PROFILE", "CANON_SUBAGENT"])].sort();
+  const changed = [...new Set<string>([...stripped, ...Object.keys(provider), "CLAUDE_DELEGATE_CHILD", "CLAUDE_DELEGATE_PROFILE", "CANON_SUBAGENT", "CANON_WORKER_PROFILE"])].sort();
   const owner: Record<string, string | null> = {};
   for (const k of changed) owner[k] = parent[k] === undefined ? null : parent[k];
   return {
@@ -112,6 +112,8 @@ export function workerEnv(
     CLAUDE_DELEGATE_PROFILE: profileName,
     // reason: BR-9, canon records the worker's claims and landings under this name instead of the session that started it
     CANON_SUBAGENT: workerName,
+    // reason: BR-9, canon reads the profile a worker was started with from this variable at its session start, to tell a worker that may design (canon BR-2633)
+    CANON_WORKER_PROFILE: profileName,
     [OWNER_ENV]: JSON.stringify(owner),
   };
 }
