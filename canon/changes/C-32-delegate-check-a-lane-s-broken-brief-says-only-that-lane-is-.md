@@ -2,10 +2,12 @@
 id: C-32
 title: "delegate check: a lane's broken brief says only that lane is refused,
   not that the whole config is invalid"
-status: open
+status: done
 rules: []
 owner_gate: "none: 只改 delegate check 的报错文字，行为不变"
 advances: "none: 报错写清楚"
+passes:
+  BR-4: df3b2a5366e66ebc test
 ---
 
 ## 为什么
