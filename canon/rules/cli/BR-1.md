@@ -6,6 +6,8 @@ business: 退出码
 links:
   BR-17: 5e97f4f2b1b86e8d
   BR-18: 2f5418025929b0e5
+  BR-24: 26680a84c539ccea
+  BR-27: 96f26a62d9f798a1
 ---
 
 ## 规则

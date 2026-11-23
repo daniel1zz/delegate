@@ -4,9 +4,14 @@ title: delegate check 校验每个 profile 并列出它们和描述，不打印 
 status: active
 business: 配置校验
 links:
+  BR-3: ea0b9cdfd183a998
+  BR-13: ea74339b0258b549
   BR-23: 4bf6cf42eae6b1af
   BR-24: 7628a2b9e74e73cd
+  BR-27: 96f26a62d9f798a1
+  BR-28: 11aaef9e52fa47bb
   D-4: 3eaf17331acca134
+  D-5: aaabcfb49c7a85f3
 ---
 
 ## 规则

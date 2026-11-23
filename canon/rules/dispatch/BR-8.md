@@ -3,6 +3,10 @@ id: BR-8
 title: 派活前校验配置并选 profile：--profile，否则 --lane 那条线的 profile，否则 default
 status: active
 business: 派活的门槛
+links:
+  BR-27: 96f26a62d9f798a1
+  BR-28: 11aaef9e52fa47bb
+  D-5: aaabcfb49c7a85f3
 ---
 
 ## 规则

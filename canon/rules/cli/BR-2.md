@@ -3,6 +3,9 @@ id: BR-2
 title: 参数写错时退出码 2，stderr 说明哪个参数错了，什么也不做
 status: active
 business: 退出码
+links:
+  BR-27: 96f26a62d9f798a1
+  D-5: aaabcfb49c7a85f3
 ---
 
 ## 规则
