@@ -24,7 +24,7 @@ function setup() {
 const out = (result: string, extra: Record<string, unknown> = {}) => JSON.stringify({ type: "result", result, session_id: "s1", total_cost_usd: 0.5, ...extra });
 
 describe("report of this run", () => {
-  it("BR-21: a short last message and a long earlier one adds delegate_report and the stderr line, other fields unchanged", () => {
+  it("BR-21, BR-11: a short last message and a long earlier one adds delegate_report and the stderr line to the worker's stdout, other fields unchanged", () => {
     const s = setup();
     const r = s.go(["do x"], {
       FAKE_CLAUDE_STDOUT: out("see my previous message"),

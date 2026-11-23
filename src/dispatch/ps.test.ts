@@ -142,7 +142,7 @@ describe("delegate ps", () => {
     }
   });
 
-  it("BR-25: ps reads no config: a removed or tracked config does not change its answer", async () => {
+  it("BR-25, BR-5: ps reads no config and skips the git check: a removed or tracked config does not change its answer", async () => {
     const s = setup();
     const release = join(tmp(), "release");
     const run = s.start(["-p", "cheap", "x"], release);
