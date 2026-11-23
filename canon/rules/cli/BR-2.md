@@ -2,6 +2,7 @@
 id: BR-2
 title: 参数写错时退出码 2，stderr 说明哪个参数错了，什么也不做
 status: active
+business: 退出码
 ---
 
 ## 规则

@@ -1,9 +1,11 @@
-import { chmodSync, existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { constants, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { loadProjectConfig } from "../config/check.ts";
+import { briefPath, DEFAULT_RESUME_BELOW, readBrief } from "../config/validate.ts";
 import { Exit, fail } from "../kernel/errors.ts";
 import type { Output } from "../kernel/io.ts";
+import { hasLaneLessons, type LaneRequest, laneNote, measureContext, profilePrint } from "./lanes.ts";
 import { checkReport, findTranscript, sizeOf } from "./report.ts";
 import { engage, refuseBusySession, type RunHandle } from "./runs.ts";
 import { checkReason } from "./why.ts";
@@ -27,15 +29,28 @@ export async function run(root: string, req: RunRequest, ctx: { env: Env; cwd: s
   // reason: BR-9, the -n name is the worker's canon name too; one canon would refuse is a usage error here, before anything starts
   if (req.name !== undefined && !CANON_NAME.test(req.name)) fail(Exit.usage, `-n ${JSON.stringify(req.name)}: the worker's name is also its canon name, so it is letters, digits, - and _ only`);
   const { config } = loadProjectConfig(root);
-  const { name, profile } = chooseProfile(config, req.profile);
+  const lanes = config.lanes ?? {};
+  // reason: BR-27, Object.hasOwn so names such as "constructor" are not found on the prototype.
+  const lane = req.lane === undefined ? undefined : Object.hasOwn(lanes, req.lane) ? lanes[req.lane]! : undefined;
+  if (req.lane !== undefined && lane === undefined) {
+    fail(Exit.config, `lane "${req.lane}" not found; have: ${Object.keys(lanes).sort().join(", ") || "(no lanes in the config)"}`);
+  }
+  const { name, profile } = chooseProfile(config, req.profile ?? lane?.profile);
+
+  // reason: BR-28, the chosen lane's brief is read once, after the profile and before BR-23, so a broken brief is exit 3 even without --why.
+  let note: string | undefined;
+  if (lane !== undefined) {
+    const brief = readBrief(root, lane);
+    if ("problem" in brief) fail(Exit.config, `lane "${req.lane}": brief: ${brief.problem}`);
+    note = laneNote(req.lane!, lane.brief, brief.text);
+  }
 
   // reason: BR-23 runs before BR-26 and before -C and finding claude, so a missing reason never queues (BR-24).
   const why = checkReason(name, profile, req.why);
 
   const workDir = req.cwd === undefined ? ctx.cwd : resolve(ctx.cwd, req.cwd);
-  const session = req.resume === undefined ? { id: crypto.randomUUID(), resumed: false } : { id: req.resume, resumed: true };
   // reason: BR-26, the early check happens before -C and claude; engage repeats it under the lock.
-  refuseBusySession(root, ctx.env, session.id);
+  if (req.resume !== undefined) refuseBusySession(root, ctx.env, req.resume);
 
   if (!existsSync(workDir) || !statSync(workDir).isDirectory()) fail(Exit.env, `--cwd directory does not exist: ${req.cwd}`);
   const claude = Bun.which("claude", { PATH: ctx.env["PATH"] ?? "" });
@@ -67,15 +82,27 @@ export async function run(root: string, req: RunRequest, ctx: { env: Env; cwd: s
     const settings = join(dir, "settings.json");
     writeFileSync(settings, JSON.stringify({ env: provider }), { mode: 0o600 });
 
-    handle = await engage({ root, env: ctx.env, profile: name, n: profile.max_concurrent, name: req.name, session: session.id, why, io: ctx.io });
+    let laneReq: LaneRequest | undefined;
+    if (lane !== undefined) {
+      let real = workDir;
+      try {
+        real = realpathSync(workDir);
+      } catch {
+        // reason: -C was checked above; a directory that vanished since keeps its given path.
+      }
+      laneReq = { lane: req.lane!, resumeBelow: lane.resume_below ?? DEFAULT_RESUME_BELOW, forceNew: req.forceNew === true, profile: name, print: profilePrint(profile), cwd: real, worktree: req.worktree ?? null };
+    }
+    handle = await engage({ root, env: ctx.env, profile: name, n: profile.max_concurrent, name: req.name, resume: req.resume, lane: laneReq, why, io: ctx.io });
+    const session = handle.session;
 
     // reason: BR-21, a resumed session's transcript already holds older messages; only what this run appends counts.
     const offset = session.resumed ? sizeOf(findTranscript(ctx.env, workDir, session.id)) : 0;
     ctx.io.err(`delegate: profile=${name} model=${profile.model ?? "default"} mode=${mode} session=${session.id}`);
     if (why !== undefined) ctx.io.err(`delegate: why=${why}`);
+    if (session.laneLine !== undefined) ctx.io.err(session.laneLine);
     let worker: Child;
     try {
-      worker = Bun.spawn([claude, ...workerArgs(req, profile, mode, settings, session)], {
+      worker = Bun.spawn([claude, ...workerArgs(req, profile, mode, settings, session, note)], {
         cwd: workDir,
         env: workerEnv(ctx.env, provider, name, strippedVariables(profile), workerName(session.id, req.name)),
         stdin: "ignore",
@@ -99,9 +126,20 @@ export async function run(root: string, req: RunRequest, ctx: { env: Env; cwd: s
     }
     const [code, stdout] = await Promise.all([worker.exited, new Response(worker.stdout).text()]);
     const sig = worker.signalCode;
-    emitStdout(stdout, ctx, workDir, session.id, offset);
-    if (sig === null || sig === undefined) return code;
-    return 128 + (typeof sig === "number" ? sig : constants.signals[sig]);
+    const report = emitStdout(stdout, ctx, workDir, session.id, offset);
+    const exit = sig === null || sig === undefined ? code : 128 + (typeof sig === "number" ? sig : constants.signals[sig]);
+    if (lane !== undefined) {
+      try {
+        handle.finish(exit, measureContext(ctx.env, workDir, session.id, stdout));
+      } catch (e) {
+        // reason: BR-27, a failed write after the worker ran keeps the worker's exit code; the record stays without one.
+        ctx.io.err(`delegate: cannot record the lane run: ${e instanceof Error ? e.message : String(e)}`);
+      }
+      if (report !== undefined && hasLaneLessons(report)) {
+        ctx.io.err(`delegate: lane=${req.lane} reported lessons: fold them into ${lane.brief}, or into a check if one can catch them`);
+      }
+    }
+    return exit;
   } finally {
     for (const s of FORWARDED) process.off(s, onSignal);
     // reason: BR-24, the slot is released whenever the worker ends, whatever its exit code.
@@ -110,8 +148,11 @@ export async function run(root: string, req: RunRequest, ctx: { env: Env; cwd: s
   }
 }
 
-/** Writes the worker's stdout, plus the report when BR-21 holds; a failed check never changes the run (BR-22). */
-function emitStdout(stdout: string, ctx: { env: Env; io: Output }, workDir: string, id: string, offset: number): void {
+/**
+ * Writes the worker's stdout, plus the report when BR-21 holds; a failed check never changes the run (BR-22).
+ * Returns the final report (BR-28): `.delegate_report` when added, else `.result`, if there is one.
+ */
+function emitStdout(stdout: string, ctx: { env: Env; io: Output }, workDir: string, id: string, offset: number): string | undefined {
   let text = stdout;
   try {
     const c = checkReport(stdout, ctx.env, workDir, id, offset);
@@ -126,4 +167,11 @@ function emitStdout(stdout: string, ctx: { env: Env; io: Output }, workDir: stri
     ctx.io.err(`delegate: cannot check whether the last message is the report: ${e instanceof Error ? e.message : String(e)}`);
   }
   process.stdout.write(text);
+  try {
+    const parsed = JSON.parse(text) as Record<string, unknown>;
+    const r = typeof parsed["delegate_report"] === "string" ? parsed["delegate_report"] : parsed["result"];
+    return typeof r === "string" ? r : undefined;
+  } catch {
+    return undefined;
+  }
 }

@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { dlopen, FFIType, read } from "bun:ffi";
 import { DelegateError, Exit, fail } from "../kernel/errors.ts";
 import type { Output } from "../kernel/io.ts";
+import { type Context, type LaneRequest, reserve, type SessionChoice } from "./lanes.ts";
 import type { Env } from "./worker.ts";
 
 export interface RunRecord {
@@ -28,6 +29,8 @@ export interface RunRecord {
   /** Arrival rank in this project; waiting runs take their turn by it (BR-24). */
   seq: number;
   why: string | null;
+  /** BR-25: the --lane of this run, if any (older records have no field). */
+  lane?: string | null;
 }
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -256,12 +259,18 @@ export interface EngageOptions {
   /** The profile's max_concurrent as this run read it (BR-8); undefined means no limit and no queue. */
   n: number | undefined;
   name: string | undefined;
-  session: string;
+  /** --resume's id; without it the session is new, or chosen by the lane (BR-27). */
+  resume: string | undefined;
+  lane: LaneRequest | undefined;
   why: string | undefined;
   io: Output;
 }
 
 export interface RunHandle {
+  /** The session this run uses, chosen once under the lock before any queueing (BR-27). */
+  session: SessionChoice;
+  /** BR-27: after the worker exits, fill in this run's lane record. */
+  finish(exit: number, context: Context): void;
   /** Records the worker pid as soon as spawn returns (BR-24, BR-25). */
   markSpawned(workerPid: number): void;
   /** Releases the slot and the record; safe from a signal handler. */
@@ -281,7 +290,7 @@ export async function engage(o: EngageOptions): Promise<RunHandle> {
     id,
     profile: o.profile,
     name: o.name ?? null,
-    session: o.session,
+    session: "",
     pid: process.pid,
     pidStart,
     workerPid: null,
@@ -290,11 +299,18 @@ export async function engage(o: EngageOptions): Promise<RunHandle> {
     since: utcSecond(),
     seq: 0,
     why: o.why ?? null,
+    lane: o.lane?.lane ?? null,
   };
+  let reservation: ReturnType<typeof reserve> | undefined;
 
   const first = await withLock(dir, () => {
     const records = liveRecords(dir);
-    refuseTakenSession(records, o.session);
+    // reason: BR-27, the lane's choice is made in the same critical section as BR-26, so two
+    // runs of one lane never both resume one session; the loser starts a new one instead of exit 5.
+    reservation = reserve(dir, id, o.resume, o.lane, (s) => records.some((r) => r.session === s));
+    record.session = reservation.session.id;
+    refuseTakenSession(records, record.session);
+    reservation.commit();
     record.seq = records.reduce((max, r) => Math.max(max, r.seq), 0) + 1;
     if (o.n === undefined) {
       record.state = "running";
@@ -335,8 +351,15 @@ export async function engage(o: EngageOptions): Promise<RunHandle> {
     }
   }
 
+  let spawned = false;
+  const reserved = reservation!;
   return {
+    session: reserved.session,
+    finish(exit: number, context: Context): void {
+      reserved.finish(exit, context);
+    },
     markSpawned(workerPid: number): void {
+      spawned = true;
       // reason: a test seam; a real write failure here is otherwise unreachable on purpose, and
       // run() must stop the worker it already started before failing (BR-24).
       if (o.env["DELEGATE_TEST_FAIL_RECORD_WRITE_AFTER_SPAWN"]) {
@@ -350,6 +373,8 @@ export async function engage(o: EngageOptions): Promise<RunHandle> {
     },
     drop(): void {
       rmSync(recordPath(dir, record.id), { force: true });
+      // reason: BR-27, a run whose worker never started leaves no lane record or session use behind.
+      if (!spawned) reserved.remove();
     },
   };
 }

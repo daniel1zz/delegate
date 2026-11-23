@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { loadProjectConfig } from "../config/check.ts";
 import { configPath, projectRoot } from "../config/locate.ts";
-import { type Profile, isSubscription } from "../config/validate.ts";
+import { type Lane, type Profile, isSubscription } from "../config/validate.ts";
 import { DelegateError } from "../kernel/errors.ts";
 import type { Output } from "../kernel/io.ts";
 
@@ -18,7 +18,7 @@ type Env = Record<string, string | undefined>;
 type State =
   | { kind: "worker"; profile: string }
   | { kind: "off" }
-  | { kind: "routed"; profiles: [string, Profile][]; default: string | undefined }
+  | { kind: "routed"; profiles: [string, Profile][]; default: string | undefined; lanes: [string, Lane][] }
   | { kind: "broken"; problems: string };
 
 /** BR-12 rule 3: only a boolean false in a JSON object turns routing off. */
@@ -38,7 +38,8 @@ function state(env: Env, cwd: string): State {
   if (!existsSync(path) || routingDisabled(path)) return { kind: "off" };
   try {
     const { config } = loadProjectConfig(root);
-    return { kind: "routed", profiles: Object.entries(config.profiles).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)), default: config.default };
+    const byName = ([a]: [string, unknown], [b]: [string, unknown]) => (a < b ? -1 : a > b ? 1 : 0);
+    return { kind: "routed", profiles: Object.entries(config.profiles).sort(byName), default: config.default, lanes: Object.entries(config.lanes ?? {}).sort(byName) };
   } catch (e) {
     if (e instanceof DelegateError) return { kind: "broken", problems: e.message };
     throw e;
@@ -63,6 +64,9 @@ function denyReason(s: State): string | null {
       );
   }
 }
+
+/** One line per lane (BR-13). */
+const laneLine = ([name, l]: [string, Lane]): string => `- lane ${name} (profile ${l.profile ?? "default"})${l.description === undefined ? "" : `: ${l.description}`}`;
 
 /** One line per profile for the main agent to choose from (BR-13). */
 function profileLine([name, p]: [string, Profile]): string {
@@ -94,6 +98,11 @@ function sessionText(s: State, webFetchOpen: boolean): string | null {
         s.profiles.map(profileLine).join("\n") +
         `\ndefault: ${s.default ?? "none"}. For each task pick the profile whose description fits it and pass it as -p <name> to delegate run; ` +
         `if no description fits, use the default (no -p needed).` +
+        // reason: BR-13, lanes are listed only when the config has them (BR-27, BR-28).
+        (s.lanes.length > 0
+          ? `\nLanes:\n${s.lanes.map(laneLine).join("\n")}\nWhen a task belongs to one of these lanes, dispatch it with --lane <name>: delegate resumes the lane's earlier session when it can and always adds the lane's brief. ` +
+            `When a worker's report has a Lane lessons section, fold those lessons into the lane's brief or turn them into a check.`
+          : "") +
         (needsWhy ? ` A profile marked needs --why is dispatched with --why "<reason>", quoting the part of its description that fits the task.` : "") +
         (limited ? ` A profile marked at most N at once lets only that many workers run; a further delegate run waits in a queue for a free slot, and delegate ps lists both.` : "") +
         ` Check the config with: ${CHECK_CMD}`

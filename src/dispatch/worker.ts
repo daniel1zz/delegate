@@ -4,7 +4,7 @@ import { Exit, fail } from "../kernel/errors.ts";
 
 export type Env = Record<string, string | undefined>;
 
-/** Chooses the profile (BR-8): --profile, else the config's default. */
+/** Chooses the profile (BR-8): --profile (or, from the caller, the lane's profile), else the config's default. */
 export function chooseProfile(cfg: Config, requested: string | undefined): { name: string; profile: Profile } {
   const name = requested ?? cfg.default;
   if (name === undefined) {
@@ -128,6 +128,10 @@ export interface RunRequest {
   cwd?: string | undefined;
   /** BR-23: why this profile fits the task; checked against its description, never passed to the worker. */
   why?: string | undefined;
+  /** BR-27: the lane of this task. */
+  lane?: string | undefined;
+  /** BR-27: start a new session in the lane even when the earlier one could be resumed. */
+  forceNew?: boolean | undefined;
 }
 
 export function permissionMode(cfg: Config, p: Profile): string {
@@ -163,6 +167,7 @@ export function workerArgs(
   mode: string,
   settingsFile: string,
   session: { id: string; resumed: boolean },
+  laneNote?: string,
 ): string[] {
   const args = ["-p", "--output-format", "json", "--permission-mode", mode];
   // reason: BR-20, a subscription profile without a model runs on the subscription's default model.
@@ -172,7 +177,8 @@ export function workerArgs(
   if (req.name !== undefined) args.push("-n", req.name);
   if (req.worktree !== undefined) args.push("-w", req.worktree);
   // reason: BR-10, the failure guidance applies to every worker; -r only adds who to message.
-  args.push("--append-system-prompt", workerPrompt(req.reportTo));
+  // reason: BR-28, the lane's note joins the same, single --append-system-prompt.
+  args.push("--append-system-prompt", workerPrompt(req.reportTo) + (laneNote ?? ""));
   // reason: BR-10, effort goes before extra_args so an --effort written there wins (claude takes the last one).
   if (p.effort !== undefined) args.push("--effort", p.effort);
   args.push(...(p.extra_args ?? []));

@@ -9,7 +9,9 @@ const escapeField = (s: string): string => s.replace(/[\u0000-\u001f\u007f]/g, (
 
 function line(r: RunRecord): string {
   const base = `${r.state}\t${escapeField(r.profile)}\t${r.name === null ? "-" : escapeField(r.name)}\tsession=${escapeField(r.session)}\tpid=${r.pid}\tworker=${r.workerPid ?? "-"}\tsince=${r.since}`;
-  return r.why === null ? base : `${base}\twhy=${r.why}`;
+  // reason: BR-25, lane= comes after since and before why.
+  const withLane = r.lane === undefined || r.lane === null ? base : `${base}\tlane=${r.lane}`;
+  return r.why === null ? withLane : `${withLane}\twhy=${r.why}`;
 }
 
 export function ps(root: string, env: Env, io: Output): number {

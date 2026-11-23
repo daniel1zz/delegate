@@ -62,7 +62,7 @@ Below, `delegate` means `~/.claude/skills/delegate/bin/delegate`.
 
 Options of `delegate run`: `-p/--profile`, `-n/--name`, `-C/--cwd`, `-w/--worktree`,
 `-r/--report-to` (your session name; not claude's resume flag), `--resume <session id>`,
-`--why <reason>`, `--project <dir>`. `delegate run --help` lists them.
+`--why <reason>`, `--lane <name>`, `--new`, `--project <dir>`. `delegate run --help` lists them.
 
 A profile marked `needs --why` (config `requires_reason: true`) only starts when you pass
 `--why "<reason>"` and the reason contains one of the parts of that profile's description
@@ -76,6 +76,28 @@ in this project; a further `delegate run` prints `delegate: waiting: profile=...
 for a slot, first come first served. It is normal for a queued run to sit there until a
 worker ends; let it wait rather than starting a duplicate. `delegate ps` lists this
 project's running and waiting runs (profile, `-n` name, session id, pids, since, reason).
+
+## Lanes: one kind of task, its brief, and its session
+
+A config may declare `lanes` (the session-start note lists them): each lane is one kind of
+task (design, frame capture, gate tooling...) with a brief file and an optional profile.
+Dispatch a task that belongs to a lane with `--lane <name>` (no `-p` needed when the lane
+names a profile; `-p` still overrides it):
+
+- delegate resumes the lane's earlier session when all of these hold: the same profile with
+  the same source and model, the same `-C` directory and `-w`, the earlier run exited 0,
+  nobody used that session since, it is not running, and its context was below the lane's
+  `resume_below` (default 0.5; 0 never resumes). Otherwise it starts a new session. The
+  line `delegate: lane=<name> resumed (...)` or `... new session: <reason>` says which and why.
+- `--new` forces a new session; `--resume <id>` still names one explicitly.
+- Every run of the lane, new or resumed, gets the lane's brief in its system prompt and is
+  asked to end its report with a `Lane lessons` section for pitfalls the next worker should
+  know. When the report has one, delegate prints
+  `delegate: lane=<name> reported lessons: fold them into <brief>...`: put each lesson into
+  the brief, or turn it into a check when one can catch it. delegate never edits the brief.
+- One change, one worktree: since resuming needs the same `-C`, a lane's session carries
+  over between rounds of the same change (review, fixes), not into another change; the
+  brief is what carries lessons across changes.
 
 ## Talking to a running worker
 
@@ -186,6 +208,15 @@ worktrees do not have the file; `delegate` reads it from the main checkout.
 | `permission_mode` (profile) | no | overrides the top-level one |
 | `env` | no | extra environment variables for the worker |
 | `extra_args` | no | extra `claude` CLI arguments |
+
+Lanes (top-level `lanes`, keyed by name: letters, digits, `-`, `_`):
+
+| Field | Required | Meaning |
+|---|---|---|
+| `brief` | yes | path of the lane's brief, relative to the project root; at most 32768 bytes of UTF-8; `delegate check` checks every lane's file |
+| `profile` | no | the lane's default profile (`-p` overrides it) |
+| `description` | no | one line: which tasks belong to this lane |
+| `resume_below` | no | 0 to 1, default 0.5: resume the earlier session only while its context share is below this; 0 never resumes |
 
 ## How it is wired
 

@@ -65,6 +65,9 @@ const commands: Record<string, Command> = {
       "      --resume ID        continue an earlier worker session",
       "      --why TEXT         why this profile fits the task; required by a profile with requires_reason,",
       "                         and it must quote a segment of that profile's description",
+      "      --lane NAME        the config's lane this task belongs to: resume its earlier session when",
+      "                         possible, and add its brief to the worker's system prompt",
+      "      --new              with --lane: start a new session even when the earlier one could be resumed",
       "      --project DIR      project root holding .claude/delegate.local.json",
       "",
       "A prompt of \"-\" is read from stdin. The worker's JSON result goes to stdout; the",
@@ -80,19 +83,24 @@ const commands: Record<string, Command> = {
         valued("reportTo", "-r", "--report-to"),
         valued("resume", "--resume"),
         valued("why", "--why"),
+        valued("lane", "--lane"),
+        { names: ["--new"], key: "new", takesValue: false },
       ],
       positionals: 1,
       positionalHint: "quote the prompt",
     },
     run: async (p, ctx) => {
       refuseNested(ctx.env);
+      // reason: BR-2, BR-27: --new only chooses within a lane, and --resume already names the session.
+      if (p.flags.has("new") && p.values["lane"] === undefined) fail(Exit.usage, "run: --new needs --lane");
+      if (p.flags.has("new") && p.values["resume"] !== undefined) fail(Exit.usage, "run: --new and --resume cannot be used together");
       const arg = p.positionals[0]!;
       const prompt = arg === "-" ? await ctx.readStdin() : arg;
       if (prompt.trim() === "") fail(Exit.usage, `run: the prompt is empty${arg === "-" ? " (nothing on stdin)" : ""}`);
       const v = p.values;
       return run(
         projectRoot(v["project"], ctx.env, ctx.cwd),
-        { prompt, profile: v["profile"], name: v["name"], cwd: v["cwd"], worktree: v["worktree"], reportTo: v["reportTo"], resume: v["resume"], why: v["why"] },
+        { prompt, profile: v["profile"], name: v["name"], cwd: v["cwd"], worktree: v["worktree"], reportTo: v["reportTo"], resume: v["resume"], why: v["why"], lane: v["lane"], forceNew: p.flags.has("new") },
         ctx,
       );
     },

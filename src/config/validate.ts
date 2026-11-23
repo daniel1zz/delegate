@@ -1,4 +1,5 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { isAbsolute, resolve } from "node:path";
 import { Exit, fail } from "../kernel/errors.ts";
 
 export const EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"] as const;
@@ -71,8 +72,27 @@ export type Profile = ProviderProfile | SubscriptionProfile;
 
 export const isSubscription = (p: Profile): p is SubscriptionProfile => p.subscription === true;
 
+/** A lane (D-5, BR-27, BR-28): one kind of task, with its brief and an optional default profile. */
+export interface Lane {
+  brief: string;
+  profile?: string;
+  description?: string;
+  /** BR-27: resume the lane's earlier session only while its context is below this share; 0 never resumes. */
+  resume_below?: number;
+}
+
+/** BR-27: a lane that does not write resume_below resumes below half the context window. */
+export const DEFAULT_RESUME_BELOW = 0.5;
+
+/** BR-4, BR-28: the largest brief, in bytes, that goes into the worker's system prompt. */
+export const MAX_BRIEF_BYTES = 32768;
+
+/** BR-4: lane names appear in tab-separated output and in --lane, so they keep to these characters. */
+export const LANE_NAME = /^[A-Za-z0-9_-]+$/;
+
 export interface Config {
   profiles: Record<string, Profile>;
+  lanes?: Record<string, Lane>;
   default?: string;
   permission_mode?: string;
   route_agent_tool?: boolean;
@@ -157,6 +177,57 @@ function profileProblems(name: string, p: unknown): string[] {
   return out;
 }
 
+function laneProblems(name: string, l: unknown, profiles: unknown): string[] {
+  const at = `lane "${name}"`;
+  const out: string[] = [];
+  if (!LANE_NAME.test(name)) out.push(`${at}: a lane name is letters, digits, - and _ only`);
+  if (!isObject(l)) return [...out, `${at} is not an object`];
+  // reason: BR-4, the brief file itself is checked by delegate check and by run --lane for the chosen lane (BR-28), not here.
+  if (!isNonEmptyString(l["brief"])) out.push(`${at}: "brief" is missing or not a non-empty string`);
+  const prof = l["profile"];
+  if (prof !== undefined && !(typeof prof === "string" && isObject(profiles) && Object.hasOwn(profiles, prof))) {
+    out.push(`${at}: "profile" must name one of the profiles`);
+  }
+  const d = l["description"];
+  if (d !== undefined && !(isNonEmptyString(d) && !/[\r\n]/.test(d))) out.push(`${at}: "description" must be a non-empty string on one line`);
+  const r = l["resume_below"];
+  if (r !== undefined && !(typeof r === "number" && Number.isFinite(r) && r >= 0 && r <= 1)) {
+    out.push(`${at}: "resume_below" must be a number from 0 to 1`);
+  }
+  return out;
+}
+
+/** Where a lane's brief lives: relative paths are taken from the project root (BR-3, BR-4). */
+export const briefPath = (root: string, lane: Lane): string => (isAbsolute(lane.brief) ? lane.brief : resolve(root, lane.brief));
+
+/** Reads a lane's brief for the system prompt (BR-28); undefined content means a problem, described in `problem`. */
+export function readBrief(root: string, lane: Lane): { text: string } | { problem: string } {
+  const path = briefPath(root, lane);
+  let bytes: Buffer;
+  try {
+    if (!statSync(path).isFile()) return { problem: `${path} is not a regular file` };
+    bytes = readFileSync(path);
+  } catch (e) {
+    return { problem: `cannot read ${path}: ${(e as Error).message}` };
+  }
+  if (bytes.length > MAX_BRIEF_BYTES) return { problem: `${path} is ${bytes.length} bytes, more than ${MAX_BRIEF_BYTES}` };
+  try {
+    return { text: new TextDecoder("utf-8", { fatal: true }).decode(bytes) };
+  } catch {
+    return { problem: `${path} is not valid UTF-8` };
+  }
+}
+
+/** BR-4: delegate check also checks every lane's brief file. */
+export function briefProblems(root: string, cfg: Config): string[] {
+  const out: string[] = [];
+  for (const [name, lane] of Object.entries(cfg.lanes ?? {})) {
+    const r = readBrief(root, lane);
+    if ("problem" in r) out.push(`lane "${name}": "brief": ${r.problem}`);
+  }
+  return out;
+}
+
 /** Every problem of a parsed config, one message each (BR-4); empty when it is valid. */
 export function configProblems(raw: unknown): string[] {
   if (!isObject(raw)) return ["the config is not a JSON object"];
@@ -176,6 +247,11 @@ export function configProblems(raw: unknown): string[] {
   }
   if (raw["route_agent_tool"] !== undefined && typeof raw["route_agent_tool"] !== "boolean") {
     out.push(`"route_agent_tool" must be true or false`);
+  }
+  const lanes = raw["lanes"];
+  if (lanes !== undefined) {
+    if (!isObject(lanes)) out.push(`"lanes" must be an object`);
+    else for (const [name, l] of Object.entries(lanes)) out.push(...laneProblems(name, l, profiles));
   }
   return out;
 }
