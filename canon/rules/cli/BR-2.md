@@ -6,7 +6,7 @@ status: active
 
 ## 规则
 
-调用 `delegate` 时出现以下任一情况，退出码 2，stderr 一行以 `delegate: ` 开头、写出出错的参数或子命令，不读配置、不写文件、不启动 worker：没有子命令；未知的子命令或选项；需要值的选项没给值；一个子命令不接受的选项（比如 `--force` 不跟 `init`）；位置参数的个数和子命令要求的不一样（`init`、`check` 不接受位置参数，`run` 正好接受一个 prompt，`hook` 正好接受一个事件名 `session-start` 或 `pre-agent`；`as-owner` 要求有 `--` 且它后面至少一个词，没有 `--` 或后面为空也是用法错误）；`run` 的 prompt 是空字符串或只有空白（包括从 stdin 读到的）。`delegate --help` 和 `delegate <子命令> --help` 打印用法并以 0 退出。
+调用 `delegate` 时出现以下任一情况，退出码 2，stderr 一行以 `delegate: ` 开头、写出出错的参数或子命令，不读配置、不写文件、不启动 worker：没有子命令；未知的子命令或选项；需要值的选项没给值；一个子命令不接受的选项（比如 `--force` 不跟 `init`）；位置参数的个数和子命令要求的不一样（`init`、`check` 不接受位置参数，`run` 正好接受一个 prompt，`hook` 正好接受一个事件名 `session-start` 或 `pre-agent`；`as-owner` 要求有 `--` 且它后面至少一个词，没有 `--` 或后面为空也是用法错误）；`run` 的 prompt 是空字符串或只有空白（包括从 stdin 读到的）；`run` 给了 `--new` 却没给 `--lane`，或 `--new` 和 `--resume` 同时给（BR-27、D-5）。`delegate --help` 和 `delegate <子命令> --help` 打印用法并以 0 退出。
 
 ## 例子
 

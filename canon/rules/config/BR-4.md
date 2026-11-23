@@ -32,8 +32,13 @@ links:
 | `profiles.<名>.permission_mode` | 否 | 字符串 |
 | `profiles.<名>.env` | 否 | 对象，值是字符串或数字 |
 | `profiles.<名>.extra_args` | 否 | 字符串数组 |
+| `lanes` | 否 | 对象，键是线名：只含字母、数字、`-`、`_`（BR-27、D-5） |
+| `lanes.<名>.brief` | 是 | 非空字符串，简报包文件的路径，相对路径按项目根（BR-3）解析；文件必须是能读的普通文件，不超过 32768 字节（BR-28） |
+| `lanes.<名>.profile` | 否 | 必须是 `profiles` 里的一个名字 |
+| `lanes.<名>.description` | 否 | 非空、不含换行的字符串，写这条线管哪类任务 |
+| `lanes.<名>.resume_below` | 否 | 数字，大于 0、不大于 1；上下文占用小于它时才续用（BR-27），没写时是 0.5 |
 
-`delegate check` 校验整份配置。「第三方 profile」指没有 `subscription: true` 的 profile。全部合格时，stdout 每个 profile 一行：第三方 profile 是 `<标记><名>\tmodel=<model>\tbase_url=<base_url>`，subscription profile 是 `<标记><名>\tmodel=<model，没写时是 default>\tsubscription`；写了 `effort` 时紧跟在 `model=…` 后面加 `\teffort=<level>`；写了 `max_concurrent` 时在 `base_url=…` 或 `subscription` 后面加 `\tmax_concurrent=<n>`，`requires_reason` 是 `true` 时再加 `\trequires_reason`；有 `description` 时行尾再加 `\tdescription=<description>`。默认 profile 的标记是 `* `，其余是两个空格，按名字排序；stderr 一行 `config ok: <配置路径>`；退出码 0。有问题时，stderr 每个问题一行（写出 profile 名和字段名），一次列出全部问题，退出码 3。配置文件不存在、不是合法 JSON 或不是对象时退出码 3。任何情况下 stdout 和 stderr 都不出现 `api_key` 的值。
+`delegate check` 校验整份配置。「第三方 profile」指没有 `subscription: true` 的 profile。全部合格时，stdout 每个 profile 一行：第三方 profile 是 `<标记><名>\tmodel=<model>\tbase_url=<base_url>`，subscription profile 是 `<标记><名>\tmodel=<model，没写时是 default>\tsubscription`；写了 `effort` 时紧跟在 `model=…` 后面加 `\teffort=<level>`；写了 `max_concurrent` 时在 `base_url=…` 或 `subscription` 后面加 `\tmax_concurrent=<n>`，`requires_reason` 是 `true` 时再加 `\trequires_reason`；有 `description` 时行尾再加 `\tdescription=<description>`。默认 profile 的标记是 `* `，其余是两个空格，按名字排序；有 `lanes` 时，profile 之后每条线一行，按名字排序：`lane <名>\tprofile=<profile，没写时是 default>\tresume_below=<数值>\tbrief=<配置里写的路径>`，有 `description` 时行尾再加 `\tdescription=<description>`；stderr 一行 `config ok: <配置路径>`；退出码 0。有问题时，stderr 每个问题一行（写出 profile 名和字段名），一次列出全部问题，退出码 3。配置文件不存在、不是合法 JSON 或不是对象时退出码 3。任何情况下 stdout 和 stderr 都不出现 `api_key` 的值。
 
 ## 例子
 
@@ -54,3 +59,8 @@ links:
 - `requires_reason: true` 但没写 `description` → stderr 指出 `requires_reason` 和 `description`，退出码 3
 - `requires_reason: true`，description 是 `。`或 `, ;`（切不出任何一段）→ stderr 指出 `requires_reason` 和 `description`，退出码 3；同样的 description 但没写 `requires_reason` → 合格
 - `max_concurrent` 是 `0`、`-1`、`2.5` 或 `"3"` → stderr 指出 `max_concurrent`，退出码 3；`max_concurrent: 1` → 合格
+- `lanes: {"design": {"profile": "cheap", "brief": ".claude/lanes/design.md", "description": "rule text"}}`，文件存在 → profile 之后一行 `lane design\tprofile=cheap\tresume_below=0.5\tbrief=.claude/lanes/design.md\tdescription=rule text`，退出码 0
+- 线缺 `brief`、`brief` 指向不存在的文件、或文件 32769 字节 → stderr 指出线名和 `brief`，退出码 3；文件 32768 字节 → 合格
+- 线的 `profile: "nope"` → stderr 指出线名和 `profile`，退出码 3
+- 线名 `my lane` → stderr 指出这个线名，退出码 3
+- `resume_below` 是 `0`、`1.5` 或 `"0.5"` → 退出码 3；`resume_below: 1` → 合格，那行是 `resume_below=1`
