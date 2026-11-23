@@ -2,7 +2,7 @@
 id: C-34
 title: "BR-11 and BR-5 examples for the behaviour their reviews found (findings
   #1, #2)"
-status: open
+status: done
 rules: []
 owner_gate: "none: 只补例子，行为早已实现并测试"
 advances: "none: 补规则例子"
