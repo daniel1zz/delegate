@@ -217,6 +217,7 @@ describe("subscription worker", () => {
     expect("CLAUDE_CODE_OAUTH_TOKEN" in owner).toBe(false);
     expect(s.fake.read().env["CANON_SUBAGENT"]).toMatch(/^delegate-[0-9a-f]{8}$/); // a subscription worker is named for canon too
     expect(owner["CANON_SUBAGENT"]).toBeNull();
+    expect(s.fake.read().env["CANON_WORKER_PROFILE"]).toBe("sub"); // canon tells a worker that may design by it
   });
 
   it("BR-20: a third-party profile in the same config still drops the OAuth login", () => {
