@@ -8,8 +8,8 @@
 - **worker**：`delegate run` 启动的 `claude -p` 进程，它的模型请求发到所选 profile 的 provider。
 - **名额**：一个 profile 写了 `max_concurrent` 时，同一项目（BR-3 的项目根）里同时能运行的这个 profile 的 worker 数。什么时候占上、什么时候释放按 BR-24。
 - **线**：配置 `lanes` 里的一项，代表一类任务（例如设计、录帧验收）；有自己的简报包，可以指定默认 profile。派活时用 `--lane <名>` 指定。
-- **线的上一次运行**：这个项目里带同一个 `--lane` 的 `delegate run` 中开始得最晚的那一次（D-5）。
-- **上下文占用**：一个会话最后一条 assistant 消息的输入 token（`input_tokens` + `cache_read_input_tokens` + `cache_creation_input_tokens`）除以它所用模型的上下文窗口。
+- **线的上一次运行**：这个项目里带同一个 `--lane` 的 `delegate run` 中，按 BR-27 写下记录最晚的那一次，还在排队或运行中的也算（D-5）。
+- **上下文占用**：一次运行结束时，会话 transcript 最后一条 assistant 消息的输入 token 和它所用模型的上下文窗口；怎样取、什么时候算「不知道」按 BR-27。
 - **继承的登录信息**：调用 `delegate` 的进程环境里本来就有的 `ANTHROPIC_*` key、token、地址，以及让 Claude Code 改走 Bedrock、Vertex、Foundry 的开关。
 
 ## 业务
