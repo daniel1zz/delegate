@@ -2,6 +2,7 @@
 id: BR-3
 title: 配置文件的位置：主 checkout 下的 .claude/delegate.local.json
 status: active
+business: 配置的位置和生成
 ---
 
 ## 规则

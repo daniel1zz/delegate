@@ -2,6 +2,7 @@
 id: BR-6
 title: delegate init 用用户级模板生成项目配置，并让 git 忽略它
 status: active
+business: 配置的位置和生成
 ---
 
 ## 规则
