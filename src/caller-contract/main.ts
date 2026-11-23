@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
-import { check } from "../config/check.ts";
-import { init } from "../config/init.ts";
-import { projectRoot } from "../config/locate.ts";
+import { check } from "../profiles/check.ts";
+import { init } from "../profiles/init.ts";
+import { projectRoot } from "../profiles/locate.ts";
 import { asOwner } from "../dispatch/as-owner.ts";
 import { ps } from "../dispatch/ps.ts";
 import { refuseNested, run } from "../dispatch/run.ts";

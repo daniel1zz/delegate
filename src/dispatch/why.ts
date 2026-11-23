@@ -1,6 +1,6 @@
 // BR-23: the --why reason. A profile marked requires_reason only starts when the reason
 // quotes a segment of its description verbatim; the reason is never passed to the worker.
-import { CONTROL_CHARS, descriptionSegments, type Profile } from "../config/validate.ts";
+import { CONTROL_CHARS, descriptionSegments, type Profile } from "../profiles/validate.ts";
 import { Exit, fail } from "../kernel/errors.ts";
 
 /** The trimmed reason to record, or undefined; fails with exit 2 when BR-23 is not met. */

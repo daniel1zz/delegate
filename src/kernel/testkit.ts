@@ -3,7 +3,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-export const MAIN = new URL("../cli/main.ts", import.meta.url).pathname;
+export const MAIN = new URL("../caller-contract/main.ts", import.meta.url).pathname;
 
 // reason: bun reads every ancestor directory of its cwd at startup, so spawning the CLI
 // inside a crowded $TMPDIR (seen: 269k entries on macOS) costs ~300ms per run and made

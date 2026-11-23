@@ -1,8 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { loadProjectConfig } from "../config/check.ts";
-import { configPath, projectRoot } from "../config/locate.ts";
-import { type Lane, type Profile, isSubscription } from "../config/validate.ts";
+import { loadProjectConfig } from "../profiles/check.ts";
+import { configPath, projectRoot } from "../profiles/locate.ts";
+import { type Lane, type Profile, isSubscription } from "../profiles/validate.ts";
 import { DelegateError } from "../kernel/errors.ts";
 import type { Output } from "../kernel/io.ts";
 

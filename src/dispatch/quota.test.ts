@@ -398,7 +398,7 @@ describe("max_concurrent", () => {
     }
   }, 20_000);
 
-  it("BR-24: an unwritable records directory exits 4 naming it, and no worker starts", () => {
+  it("BR-24, BR-1: an unwritable records directory exits 4 (an environment error) naming it, and no worker starts", () => {
     const { root, home } = repo();
     configure(root, home);
     const runs = join(home, ".claude", "delegate", "runs");

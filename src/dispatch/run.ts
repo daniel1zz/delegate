@@ -1,8 +1,8 @@
 import { chmodSync, existsSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { constants, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { loadProjectConfig } from "../config/check.ts";
-import { briefPath, DEFAULT_RESUME_BELOW, readBrief } from "../config/validate.ts";
+import { loadProjectConfig } from "../profiles/check.ts";
+import { briefPath, DEFAULT_RESUME_BELOW, readBrief } from "../profiles/validate.ts";
 import { Exit, fail } from "../kernel/errors.ts";
 import type { Output } from "../kernel/io.ts";
 import { hasLaneLessons, type LaneRequest, laneNote, measureContext, profilePrint } from "./lanes.ts";

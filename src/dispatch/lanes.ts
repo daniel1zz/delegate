@@ -2,7 +2,7 @@
 // and starting a new one. Everything here that decides runs inside the records lock (runs.ts).
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type Profile, isSubscription } from "../config/validate.ts";
+import { type Profile, isSubscription } from "../profiles/validate.ts";
 import { Exit, fail } from "../kernel/errors.ts";
 import { findTranscript } from "./report.ts";
 import type { Env } from "./worker.ts";

@@ -8,4 +8,4 @@
 set -eu
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 root=$(dirname -- "$here")
-exec bun "$root/src/cli/main.ts" as-owner -- claude -p --model sonnet --output-format text
+exec bun "$root/src/caller-contract/main.ts" as-owner -- claude -p --model sonnet --output-format text

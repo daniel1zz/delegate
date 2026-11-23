@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSy
 import { join } from "node:path";
 import { cli, tmp, writeJson } from "../kernel/testkit.ts";
 
-const MAIN_DIR = new URL("../cli/main.ts", import.meta.url).pathname;
+const MAIN_DIR = new URL("../caller-contract/main.ts", import.meta.url).pathname;
 
 function freshHome() {
   const home = tmp();

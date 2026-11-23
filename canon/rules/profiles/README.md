@@ -1,6 +1,8 @@
-# config
+# profiles
 
-项目配置：模板、生成、校验、git 忽略
+档位配置：一个项目声明哪些 provider 档位（profile）和线、怎样从用户级模板生成、怎样校验、怎样保证不进 git。支撑域：P1 到 P4 都依赖它给出正确的配置。
+
+依赖：无。dispatch 和 routing 读这里校验过的配置。
 
 ## 业务
 

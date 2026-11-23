@@ -1,5 +1,5 @@
 // Pure parts of `delegate run`: which profile, which environment, which command line.
-import { type Config, type Profile, isSubscription } from "../config/validate.ts";
+import { type Config, type Profile, isSubscription } from "../profiles/validate.ts";
 import { Exit, fail } from "../kernel/errors.ts";
 
 export type Env = Record<string, string | undefined>;
