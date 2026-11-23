@@ -18,7 +18,7 @@ links:
 | 1 | 被拒绝：在 worker 里再派 worker、配置文件没被 git 忽略或已被 git 跟踪 |
 | 2 | 用法错误（BR-2） |
 | 3 | 配置或 profile 不存在、不完整、写错，包括模板还没填 |
-| 4 | 环境错误：找不到 `claude` 或 `git` 命令、指定的目录不存在、`as-owner` 读到的负责人环境记录不合法（BR-17）、`as-owner` 要执行的命令无法启动（BR-18） |
+| 4 | 环境错误：找不到 `claude` 或 `git` 命令、指定的目录不存在、`as-owner` 读到的负责人环境记录不合法（BR-17）、`as-owner` 要执行的命令无法启动（BR-18）、运行记录建不起来、读不了或写不了（BR-24、BR-27） |
 | 5 | 冲突：要生成的文件已经存在 |
 | 70 | delegate 自己的 bug：没有预料到的异常，stderr 是 `delegate: internal error:` 和调用栈 |
 | 其他 | 派出去的 worker（`claude -p`）或 `as-owner` 执行的命令自己的退出码，原样返回 |
