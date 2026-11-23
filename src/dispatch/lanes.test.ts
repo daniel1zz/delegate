@@ -454,10 +454,14 @@ describe("lanes in the config, ps and the session-start note", () => {
     });
   }
 
-  it("BR-4: a missing brief fails check but not a run without --lane", () => {
+  it("BR-4: a missing brief fails check, saying only that lane is refused, but not a run without --lane", () => {
     const s = setup();
     rmSync(join(s.root, BRIEF_REL));
-    expect(cli(["check"], { cwd: s.root, home: s.home }).code).toBe(3);
+    const r = cli(["check"], { cwd: s.root, home: s.home });
+    expect(r.code).toBe(3);
+    expect(r.stderr.split("\n")[0]).toStartWith("delegate: lane brief problems in");
+    expect(r.stderr).not.toContain("invalid config");
+    expect(r.stderr).toContain("every other dispatch still works");
     expect(s.go(["-p", "cheap", "x"]).code).toBe(0);
   });
 

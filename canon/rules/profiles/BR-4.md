@@ -43,7 +43,7 @@ links:
 | `lanes.<名>.description` | 否 | 非空、不含换行的字符串，写这条线管哪类任务 |
 | `lanes.<名>.resume_below` | 否 | 数字，不小于 0、不大于 1；上下文占用小于它时才续用，0 表示从不自动续用（BR-27），没写时是 0.5 |
 
-`delegate check` 校验整份配置。「第三方 profile」指没有 `subscription: true` 的 profile。全部合格时，stdout 每个 profile 一行：第三方 profile 是 `<标记><名>\tmodel=<model>\tbase_url=<base_url>`，subscription profile 是 `<标记><名>\tmodel=<model，没写时是 default>\tsubscription`；写了 `effort` 时紧跟在 `model=…` 后面加 `\teffort=<level>`；写了 `max_concurrent` 时在 `base_url=…` 或 `subscription` 后面加 `\tmax_concurrent=<n>`，`requires_reason` 是 `true` 时再加 `\trequires_reason`；有 `description` 时行尾再加 `\tdescription=<description>`。默认 profile 的标记是 `* `，其余是两个空格，按名字排序；有 `lanes` 时，profile 之后每条线一行，按名字排序：`lane <名>\tprofile=<profile，没写时是 default>\tresume_below=<数值>\tbrief=<配置里写的路径>`，有 `description` 时行尾再加 `\tdescription=<description>`；stderr 一行 `config ok: <配置路径>`；退出码 0。有问题时，stderr 每个问题一行（写出 profile 名和字段名），一次列出全部问题，退出码 3。配置文件不存在、不是合法 JSON 或不是对象时退出码 3。任何情况下 stdout 和 stderr 都不出现 `api_key` 的值。
+`delegate check` 校验整份配置。「第三方 profile」指没有 `subscription: true` 的 profile。全部合格时，stdout 每个 profile 一行：第三方 profile 是 `<标记><名>\tmodel=<model>\tbase_url=<base_url>`，subscription profile 是 `<标记><名>\tmodel=<model，没写时是 default>\tsubscription`；写了 `effort` 时紧跟在 `model=…` 后面加 `\teffort=<level>`；写了 `max_concurrent` 时在 `base_url=…` 或 `subscription` 后面加 `\tmax_concurrent=<n>`，`requires_reason` 是 `true` 时再加 `\trequires_reason`；有 `description` 时行尾再加 `\tdescription=<description>`。默认 profile 的标记是 `* `，其余是两个空格，按名字排序；有 `lanes` 时，profile 之后每条线一行，按名字排序：`lane <名>\tprofile=<profile，没写时是 default>\tresume_below=<数值>\tbrief=<配置里写的路径>`，有 `description` 时行尾再加 `\tdescription=<description>`；stderr 一行 `config ok: <配置路径>`；退出码 0。有问题时，stderr 每个问题一行（写出 profile 名和字段名），一次列出全部问题，退出码 3。只有简报包文件有问题（字段本身都合格）时，第一行是 `lane brief problems in <配置路径>:`，不写 `invalid config`，最后一行写明 `only delegate run --lane <these lanes> is refused; every other dispatch still works`，因为这时按 BR-28 只有那几条线不能派活（D-5）。配置文件不存在、不是合法 JSON 或不是对象时退出码 3。任何情况下 stdout 和 stderr 都不出现 `api_key` 的值。
 
 ## 例子
 
@@ -70,4 +70,4 @@ links:
 - 线的 `profile: "nope"` → stderr 指出线名和 `profile`，退出码 3
 - 线名 `my lane` → stderr 指出这个线名，退出码 3
 - `resume_below` 是 `-0.1`、`1.5` 或 `"0.5"` → 退出码 3；`resume_below: 0` 或 `1` → 合格，那行是 `resume_below=0` 或 `resume_below=1`
-- 线 `design` 的简报包文件被删掉：`delegate check` → 退出码 3；`delegate run -p cheap "x"`（不带 `--lane`）→ 照常启动 worker
+- 线 `design` 的简报包文件被删掉：`delegate check` → 退出码 3，stderr 第一行以 `lane brief problems in` 开头，不含 `invalid config`，含 `every other dispatch still works`；`delegate run -p cheap "x"`（不带 `--lane`）→ 照常启动 worker

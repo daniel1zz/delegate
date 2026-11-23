@@ -18,7 +18,10 @@ export function check(root: string, io: Output): number {
   const { path, config: cfg } = loadProjectConfig(root);
   // reason: BR-4, check is the one place every lane's brief file is read; run reads only the chosen lane's (BR-28).
   const briefs = briefProblems(root, cfg);
-  if (briefs.length > 0) fail(Exit.config, [`invalid config ${path}:`, ...briefs].join("\n"));
+  // reason: BR-4, a broken brief refuses only its own lane (BR-28), so the message must not read as if every dispatch failed.
+  if (briefs.length > 0) {
+    fail(Exit.config, [`lane brief problems in ${path}:`, ...briefs, "only delegate run --lane <these lanes> is refused; every other dispatch still works"].join("\n"));
+  }
   for (const name of Object.keys(cfg.profiles).sort()) {
     const p = cfg.profiles[name]!;
     const model = `model=${isSubscription(p) ? (p.model ?? "default") : p.model}`;
