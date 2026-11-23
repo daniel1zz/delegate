@@ -7,7 +7,7 @@ business: 派活的门槛
 
 ## 规则
 
-`delegate run` 启动 worker 之前，按 BR-3 找到配置，先做 BR-5 的 git 检查，再按 BR-4 校验整份配置；任一不通过就按对应规则的退出码结束，不启动 worker。然后选 profile：给了 `--profile <名>` 就用它；没给、但给了 `--lane` 且那条线写了 `profile` 时用线的 profile（BR-27、D-5）；否则用配置的 `default`。`--profile`、线的 `profile`、`default` 都取不到（没给 `--profile`，没给 `--lane` 或那条线没写 `profile`，配置也没有 `default`）→ 退出码 3，stderr 说明要给 `--profile` 或设 `default`；给的名字不在 `profiles` 里 → 退出码 3，stderr 列出已有的 profile 名。
+`delegate run` 启动 worker 之前，按 BR-3 找到配置，先做 BR-5 的 git 检查，再按 BR-4 校验整份配置（简报包文件的检查见 BR-28）；任一不通过就按对应规则的退出码结束，不启动 worker。然后选 profile：给了 `--profile <名>` 就用它；没给、但给了 `--lane` 且那条线写了 `profile` 时用线的 profile（BR-27、D-5）；否则用配置的 `default`。`--profile`、线的 `profile`、`default` 都取不到（没给 `--profile`，没给 `--lane` 或那条线没写 `profile`，配置也没有 `default`）→ 退出码 3，stderr 说明要给 `--profile` 或设 `default`；给的名字不在 `profiles` 里 → 退出码 3，stderr 列出已有的 profile 名。
 
 ## 例子
 

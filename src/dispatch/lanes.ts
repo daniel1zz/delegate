@@ -122,8 +122,9 @@ function whyNew(req: LaneRequest, last: LaneRecord | undefined, uses: SessionUse
   if (last.worktree !== req.worktree) return `earlier run used worktree ${last.worktree ?? "-"}`;
   if (last.exit === null) return "earlier run has no exit code";
   if (last.exit !== 0) return `earlier run exited ${last.exit}`;
-  if (uses.some((u) => u.session === last.session && u.seq > last.seq)) return `session ${last.session} was resumed after the earlier run`;
+  // reason: BR-27, a run still holding the session is reported as running before it counts as a later use.
   if (busy(last.session)) return `session ${last.session} is still running`;
+  if (uses.some((u) => u.session === last.session && u.seq > last.seq)) return `session ${last.session} was resumed after the earlier run`;
   const c = last.context;
   if (c === null) return "context unknown: the earlier run recorded no measurement";
   if ("unknown" in c) return `context unknown: ${c.unknown}`;

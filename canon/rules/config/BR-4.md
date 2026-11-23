@@ -27,7 +27,7 @@ links:
 | `profiles.<名>.models` | 否 | 对象，`opus`、`sonnet`、`haiku`、`subagent` 的值是非空字符串 |
 | `profiles.<名>.effort` | 否；订阅和第三方 profile 都可以写 | `low`、`medium`、`high`、`xhigh`、`max` 之一 |
 | `profiles.<名>.timeout_ms` | 否 | 正整数 |
-| `profiles.<名>.requires_reason` | 否 | 布尔值；`true` 时这个 profile 必须写 `description`，而且按 BR-23 第 3 条切段后至少有一段不含控制字符（U+0000 到 U+001F 和 U+007F）：派活理由要原样引用它，而 BR-23 第 1 条不许理由有控制字符（BR-23、D-4） |
+| `profiles.<名>.requires_reason` | 否 | 布尔值；`true` 时这个 profile 必须写 `description`，而且至少有一段能被 BR-23 的 `--why` 引用（切段和对控制字符的要求都按 BR-23，D-4） |
 | `profiles.<名>.max_concurrent` | 否 | 正整数，同一项目里这个 profile 同时最多运行几个 worker（BR-24、D-4） |
 | `profiles.<名>.permission_mode` | 否 | 字符串 |
 | `profiles.<名>.env` | 否 | 对象，值是字符串或数字 |

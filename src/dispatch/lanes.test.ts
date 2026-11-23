@@ -178,10 +178,9 @@ describe("choosing the lane's session", () => {
     const other = s.start(["-p", "sub", "--resume", id, "manual"], release);
     try {
       await waitFor(() => s.fake.alive() === 1, "the manual resume to start");
-      // reason: the manual resume is itself a later use, so condition 6 fires before 7; check 7 through a lane run instead below.
       const r = s.go(["--lane", "design", "y"]);
       expect(r.code).toBe(0);
-      expect(r.stderr).toContain("new session:");
+      expect(r.stderr).toContain(`new session: session ${id} is still running`);
     } finally {
       writeFileSync(release, "");
       await other.done;
@@ -203,6 +202,7 @@ describe("choosing the lane's session", () => {
     const later = s.fake.runs().filter((w) => w.argv.includes("a") || w.argv.includes("b"));
     expect(later.filter((w) => resumed(w.argv) === id).length).toBe(1);
     expect(later.filter((w) => w.argv.includes("--session-id")).length).toBe(1);
+    expect([ra.stderr, rb.stderr].some((e) => e.includes("new session: earlier run has no exit code"))).toBe(true);
   });
 
   it("BR-27: runs that end out of order: the latest started stays the lane's earlier run", async () => {
