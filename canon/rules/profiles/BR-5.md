@@ -19,3 +19,4 @@ links:
 - 没有任何忽略规则覆盖它 → `delegate check` 退出码 1，stderr 含 `.gitignore` 或 `info/exclude`
 - 已经 `git add -f` 并提交 → 退出码 1，stderr 含 `git rm --cached`
 - 不在 git 仓库里的目录 → 不检查，按 BR-4 校验
+- 配置已经 `git add -f` 并提交，运行 `delegate ps` → 不做这项检查，照常列出（BR-25）
