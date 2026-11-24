@@ -1,10 +1,17 @@
 ---
 id: C-35
 title: Publish @danielzz/delegate to npm
-status: open
-rules: [BR-14, BR-29, BR-30]
+status: done
+rules:
+  - BR-14
+  - BR-29
+  - BR-30
 owner_gate: 发布 @danielzz/delegate@0.1.0 到 npm
 advances: "none: 只增加分发方式，不改变 P1 到 P6"
+passes:
+  BR-14: bd8d44fffff2b361 test
+  BR-29: 0f36602d199ecc74 test
+  BR-30: 9c02f36357526fae test
 ---
 
 ## 为什么
