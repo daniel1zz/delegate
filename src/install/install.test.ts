@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cli, tmp, writeJson } from "../kernel/testkit.ts";
 
@@ -53,6 +53,21 @@ describe("program and skill", () => {
     expect(h.install().code).toBe(0);
     expect(snapshot(h)).toBe(first);
   });
+
+  it("BR-14: a Bun JavaScript bundle copies itself and installs again without referencing the package", () => {
+    const out = join(tmp(), "delegate");
+    const build = Bun.spawnSync([process.execPath, "build", "--target=bun", MAIN_DIR, "--outfile", out], { stdout: "pipe", stderr: "pipe" });
+    expect(build.exitCode).toBe(0);
+    const h = freshHome();
+    const env = { PATH: process.env["PATH"]!, HOME: h.home };
+    expect(Bun.spawnSync([out, "install"], { cwd: h.home, env, stderr: "pipe" }).exitCode).toBe(0);
+    const original = readFileSync(h.program);
+    expect(Buffer.compare(original, readFileSync(out))).toBe(0);
+    rmSync(out);
+    expect(Bun.spawnSync([h.program, "--help"], { env }).exitCode).toBe(0);
+    expect(Bun.spawnSync([h.program, "install"], { cwd: h.home, env, stderr: "pipe" }).exitCode).toBe(0);
+    expect(Buffer.compare(readFileSync(h.program), original)).toBe(0);
+  }, 60_000);
 
   it("BR-14: a compiled binary copies itself and still carries the skill", () => {
     const out = join(tmp(), "delegate");

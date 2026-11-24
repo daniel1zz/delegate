@@ -2,13 +2,14 @@
 import { check } from "../profiles/check.ts";
 import { init } from "../profiles/init.ts";
 import { projectRoot } from "../profiles/locate.ts";
+import { providerSet } from "../profiles/provider.ts";
 import { asOwner } from "../dispatch/as-owner.ts";
 import { ps } from "../dispatch/ps.ts";
 import { refuseNested, run } from "../dispatch/run.ts";
 import { install } from "../install/install.ts";
 import { HOOK_EVENTS, type HookEvent, hook } from "../routing/hook.ts";
 import { DelegateError, Exit, fail } from "../kernel/errors.ts";
-import { type Output, processOutput } from "../kernel/io.ts";
+import { type Output, processOutput, readSecret } from "../kernel/io.ts";
 import { type CommandSpec, parseArgs } from "./args.ts";
 
 const project = { names: ["--project"], key: "project", takesValue: true } as const;
@@ -26,9 +27,43 @@ interface Context {
   cwd: string;
   io: Output;
   readStdin(): Promise<string>;
+  readSecret(): Promise<string>;
 }
 
 const commands: Record<string, Command> = {
+  provider: {
+    summary: "add or update a third-party provider in ~/.claude/delegate.template.json (the key is read without echo)",
+    usage: [
+      "delegate provider set NAME --base-url URL --model MODEL [--auth-header bearer|x-api-key] [--description TEXT] [--default]",
+      "",
+      "Reads the API key from stdin without terminal echo; there is deliberately no --api-key option.",
+      "The first profile becomes the default. Other profiles and settings are preserved.",
+    ].join("\n"),
+    spec: {
+      options: [
+        valued("baseUrl", "--base-url"),
+        valued("model", "--model"),
+        valued("authHeader", "--auth-header"),
+        valued("description", "--description"),
+        { names: ["--default"], key: "default", takesValue: false },
+      ],
+      positionals: 2,
+      positionalHint: "set NAME",
+    },
+    run: async (p, ctx) => {
+      const [action, name] = p.positionals;
+      if (action !== "set") fail(Exit.usage, `provider: unknown command ${action} (expected set)`);
+      const home = ctx.env["HOME"];
+      if (!home) fail(Exit.env, "HOME is not set");
+      return providerSet(home, name!, {
+        baseUrl: p.values["baseUrl"],
+        model: p.values["model"],
+        authHeader: p.values["authHeader"],
+        description: p.values["description"],
+        makeDefault: p.flags.has("default"),
+      }, ctx.readSecret, ctx.io);
+    },
+  },
   init: {
     summary: "turn delegate on here: copy ~/.claude/delegate.template.json into this project, register its hooks, keep both out of git",
     usage: "delegate init [--force] [--project DIR]",
@@ -186,6 +221,6 @@ export async function main(argv: readonly string[], ctx: Context): Promise<numbe
 }
 
 if (import.meta.main) {
-  const ctx: Context = { env: process.env, cwd: process.cwd(), io: processOutput, readStdin: () => Bun.stdin.text() };
+  const ctx: Context = { env: process.env, cwd: process.cwd(), io: processOutput, readStdin: () => Bun.stdin.text(), readSecret };
   process.exit(await main(process.argv.slice(2), ctx));
 }

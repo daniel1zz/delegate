@@ -7,16 +7,20 @@ import skill from "./SKILL.md" with { type: "text" };
 
 const shQuote = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`;
 
-/** Writes bin/delegate (BR-14): a copy of this binary, or a wrapper around the source. */
+/** Writes bin/delegate (BR-14): a copy of this binary or bundle, or a wrapper around the TypeScript source. */
 function writeProgram(target: string): string {
   // reason: BR-14, a `bun build --compile` binary runs its entry from Bun's embedded
   // filesystem (Bun.main under /$bunfs/), so process.execPath is the program itself.
-  if (Bun.main.startsWith("/$bunfs/")) {
+  const compiled = Bun.main.startsWith("/$bunfs/");
+  // reason: BR-14, BR-29, an npm bundle must be copied: a wrapper around Bun.main would
+  // retain the npx cache or global package as a hidden dependency.
+  if (compiled || !Bun.main.endsWith(".ts")) {
+    const source = compiled ? process.execPath : Bun.main;
     // reason: BR-14, the installed program (or a symlink to it) running install is already in
     // place; copying a file onto itself fails and has deleted it.
-    if (existsSync(target) && realpathSync(process.execPath) === realpathSync(target)) return "already in place";
-    replaceFile(target, (tmp) => copyFileSync(process.execPath, tmp));
-    return `copied ${process.execPath}`;
+    if (existsSync(target) && realpathSync(source) === realpathSync(target)) return "already in place";
+    replaceFile(target, (tmp) => copyFileSync(source, tmp));
+    return `copied ${source}`;
   }
   replaceFile(target, (tmp) => writeFileSync(tmp, `#!/bin/sh\nexec ${shQuote(process.execPath)} ${shQuote(Bun.main)} "$@"\n`));
   return `wrapper running ${Bun.main}`;

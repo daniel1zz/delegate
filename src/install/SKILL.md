@@ -24,8 +24,11 @@ Below, `delegate` means `~/.claude/skills/delegate/bin/delegate`.
 
 ## Setting up a project
 
-1. Fill `~/.claude/delegate.template.json` once (`delegate init` creates it with
-   `FILL_ME` placeholders if it is missing).
+1. Configure a provider once with `delegate provider set NAME --base-url URL --model MODEL`.
+   It reads the API key from stdin without terminal echo (never as an argument), writes
+   `~/.claude/delegate.template.json` with mode 600, preserves other profiles, and makes
+   the first profile the default. Use `--description`, `--auth-header` or `--default` as needed.
+   Subscription profiles and advanced fields can still be edited in that JSON file.
 2. In the project: `delegate init`. It copies the template to
    `.claude/delegate.local.json` (mode 600) and keeps it out of git through
    `.git/info/exclude`, without touching tracked files, and registers the two hooks in

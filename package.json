@@ -1,11 +1,23 @@
 {
-  "name": "delegate",
-  "private": true,
+  "name": "@danielzz/delegate",
+  "version": "0.1.0",
+  "description": "Route Claude Code subagents to configured providers or your own subscription",
   "type": "module",
+  "bin": {
+    "delegate": "dist/delegate"
+  },
+  "files": [
+    "dist/delegate"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "test": "bun test --timeout 30000",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "build": "bun build --compile src/caller-contract/main.ts --outfile dist/delegate"
+    "build": "bun build --compile src/caller-contract/main.ts --outfile dist/delegate",
+    "build:npm": "bun build --target=bun src/caller-contract/main.ts --outfile dist/delegate",
+    "prepack": "bun run build:npm"
   },
   "devDependencies": {
     "bun-types": "^1.4.4",
